@@ -11,6 +11,7 @@ use crate::models::{Category, User};
 pub enum SourceType {
     Rss,
     Api,
+    Web,
     Manual,
 }
 

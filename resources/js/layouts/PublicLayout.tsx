@@ -10,6 +10,19 @@ import type { SharedPageProps } from '../types/news';
 export function PublicLayout({ children, activeCategorySlug }: { children: ReactNode; activeCategorySlug?: string }) {
     const { props, url } = usePage<SharedPageProps>();
     const { navCategories: categories = [], breakingNews: news = [], siteSettings: settings = {} } = props;
+    let footerLinks: { label: string; url: string }[] = [];
+    try {
+        const parsed: unknown = JSON.parse(settings.footer_links || '[]');
+        if (Array.isArray(parsed))
+            footerLinks = parsed.filter(
+                (l) =>
+                    typeof l?.label === 'string' &&
+                    typeof l?.url === 'string' &&
+                    (l.url.startsWith('https://') || (l.url.startsWith('/') && !l.url.startsWith('//'))),
+            );
+    } catch {
+        /* Empty configuration */
+    }
     const [dark, setDark] = useState(false);
     const [panel, setPanel] = useState('');
     const [index, setIndex] = useState(0);
@@ -185,7 +198,21 @@ export function PublicLayout({ children, activeCategorySlug }: { children: React
                             {settings.footer_about}
                         </p>
                     </div>
-                    <div className="grid grid-cols-2 gap-3">{links}</div>
+                    <div>
+                        <div className="grid grid-cols-2 gap-3">{links}</div>
+                        <div className="mt-4 flex flex-col gap-1 text-sm">
+                            {settings.contact_email && (
+                                <a href={'mailto:' + settings.contact_email}>{settings.contact_email}</a>
+                            )}
+                            {settings.contact_phone && <span>{settings.contact_phone}</span>}
+                            {settings.office_address && <span>{settings.office_address}</span>}
+                            {footerLinks.map((l, i) => (
+                                <a key={i} href={l.url}>
+                                    {l.label}
+                                </a>
+                            ))}
+                        </div>
+                    </div>
                     <div>
                         <SocialLinks variant="icon" />
                         <div className="mt-4 flex gap-5 text-sm">
@@ -198,7 +225,12 @@ export function PublicLayout({ children, activeCategorySlug }: { children: React
                     </div>
                 </div>
                 <div className="border-t border-neutral-300 py-4 text-sm">
-                    © {toBanglaDigits(new Date().getFullYear())} {settings.portal_name || 'কালোচোখ'} · সর্বস্বত্ব সংরক্ষিত
+                    {settings.copyright_notice ||
+                        '© ' +
+                            toBanglaDigits(new Date().getFullYear()) +
+                            ' ' +
+                            (settings.portal_name || 'কালোচোখ') +
+                            ' · সর্বস্বত্ব সংরক্ষিত'}
                 </div>
             </footer>
         </div>

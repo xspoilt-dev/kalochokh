@@ -185,7 +185,8 @@ async fn cp_admin_can_manage_categories_settings_and_approve_drafts(app: Applica
         .expect("ingested draft should exist");
 
     assert_eq!(drafted.status, ArticleStatus::PendingReview);
-    assert!(drafted.is_ai_assisted);
+    assert!(!drafted.is_ai_assisted);
+    assert!(!drafted.publish_web);
 
     app.post(format!("/cp/articles/{}/publish", drafted.id))
         .acting_as(&admin)
@@ -196,5 +197,43 @@ async fn cp_admin_can_manage_categories_settings_and_approve_drafts(app: Applica
     let published = Article::find_or_fail(drafted.id).await?;
     assert_eq!(published.status, ArticleStatus::Published);
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn json_feed_creates_private_leads_without_copying_bodies(_app: Application) -> laravel::Result<()> {
+    let category = create!(Category {
+        name_bn: "National",
+        slug: "national"
+    })
+    .await?;
+    let source = create!(NewsSource {
+        name: "Licensed feed",
+        feed_url: "https://feed.example.test/api",
+        source_type: SourceType::Api,
+        default_category_id: Some(category.id),
+        automation_mode: AutomationMode::AutoPublish,
+        is_active: true,
+    })
+    .await?;
+    let _http = client::fake().with("feed.example.test/*", r#"{"data":[{"title":"A source lead","link":"https://feed.example.test/story/1","text":"Private source body"}]}"#);
+    IngestSource { source_id: source.id }.handle().await?;
+    IngestSource { source_id: source.id }.handle().await?;
+    let article = Article::query()
+        .filter(Article::source_url.eq("https://feed.example.test/story/1"))
+        .first()
+        .await?
+        .unwrap();
+    assert_eq!(article.status, ArticleStatus::PendingReview);
+    assert!(!article.publish_web);
+    assert!(!article.is_ai_assisted);
+    assert!(!article.body.contains("Private source body"));
+    assert_eq!(
+        Article::query()
+            .filter(Article::source_url.eq("https://feed.example.test/story/1"))
+            .count()
+            .await?,
+        1
+    );
     Ok(())
 }

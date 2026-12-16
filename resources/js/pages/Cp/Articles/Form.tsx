@@ -279,6 +279,17 @@ export default function ArticleForm({
                     {Object.values(form.errors).join(' ')}
                 </div>
             )}
+            {article?.source_url && (
+                <div className="panel mb-4 text-sm">
+                    Source lead ·{' '}
+                    <a className="text-blue-700 underline" href={article.source_url} target="_blank" rel="noreferrer">
+                        Verify original source ↗
+                    </a>
+                    <p className="mt-1 text-neutral-500">
+                        Verify facts and replace the lead with an original report before publishing.
+                    </p>
+                </div>
+            )}
             <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-12">
                 {/* Main Editorial Canvas */}
                 <div className="space-y-5 lg:col-span-8">

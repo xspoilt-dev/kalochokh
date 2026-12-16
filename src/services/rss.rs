@@ -22,6 +22,99 @@ pub async fn fetch_rss_entries(feed_url: &str, limit: usize) -> laravel::Result<
     Ok(parse_feed_xml(&response.text(), limit))
 }
 
+pub async fn fetch_web_entries(page_url: &str, limit: usize) -> laravel::Result<Vec<FeedEntry>> {
+    let base = url::Url::parse(page_url)?;
+    if base.scheme() != "https" || base.host_str().is_none() {
+        return Err(std::io::Error::other("Web sources require a public HTTPS URL").into());
+    }
+    let response = client::get(page_url)
+        .header("user-agent", "KalochokhNewsBot/1.0")
+        .await?;
+    if !response.successful() {
+        return Err(std::io::Error::other(format!("Page responded with HTTP {}", response.status())).into());
+    }
+    Ok(parse_heading_links(&base, &response.text(), limit))
+}
+
+pub fn parse_heading_links(base: &url::Url, html: &str, limit: usize) -> Vec<FeedEntry> {
+    use scraper::{Html, Selector};
+    use std::collections::HashSet;
+
+    let document = Html::parse_document(html);
+    let selector = Selector::parse("h2 a[href], h3 a[href], a[href]:has(h2), a[href]:has(h3)").unwrap();
+    let mut seen = HashSet::new();
+    let mut entries = Vec::new();
+    for anchor in document.select(&selector) {
+        if entries.len() >= limit {
+            break;
+        }
+        let Some(href) = anchor.value().attr("href") else {
+            continue;
+        };
+        let Ok(mut link) = base.join(href) else { continue };
+        if link.origin() != base.origin() {
+            continue;
+        }
+        link.set_fragment(None);
+        let title = anchor
+            .text()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        if title.is_empty() || title.len() > 255 || link.path() == base.path() || !seen.insert(link.to_string()) {
+            continue;
+        }
+        entries.push(FeedEntry {
+            title,
+            link: link.to_string(),
+            summary: String::new(),
+            image_url: None,
+        });
+    }
+    entries
+}
+
+pub fn is_web_url(url: &str) -> bool {
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
+pub async fn fetch_api_entries(url: &str, limit: usize) -> laravel::Result<Vec<FeedEntry>> {
+    #[derive(serde::Deserialize)]
+    struct Entry {
+        title: String,
+        link: String,
+    }
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Response {
+        List(Vec<Entry>),
+        Wrapped { items: Vec<Entry> },
+        Data { data: Vec<Entry> },
+    }
+    let response = client::get(url).header("user-agent", "KalochokhNewsBot/1.0").await?;
+    if !response.successful() {
+        return Err(std::io::Error::other(format!("Feed responded with HTTP {}", response.status())).into());
+    }
+    let items = match response.json::<Response>()? {
+        Response::List(items) | Response::Wrapped { items } => items,
+        Response::Data { data } => data,
+    };
+    Ok(items
+        .into_iter()
+        .filter(|item| !item.title.trim().is_empty() && is_web_url(&item.link))
+        .take(limit)
+        .map(|item| FeedEntry {
+            title: item.title,
+            link: item.link,
+            summary: String::new(),
+            image_url: None,
+        })
+        .collect())
+}
+
 pub fn parse_feed_xml(xml: &str, limit: usize) -> Vec<FeedEntry> {
     let mut entries = Vec::new();
     let tag = if xml.contains("<item") { "item" } else { "entry" };
@@ -133,5 +226,23 @@ mod tests {
         assert_eq!(items[0].link, "https://example.com/news/1");
         assert_eq!(items[0].summary, "নতুন উদ্যোগ");
         assert_eq!(items[0].image_url.as_deref(), Some("https://example.com/img.jpg"));
+    }
+}
+
+#[cfg(test)]
+mod heading_tests {
+    use super::parse_heading_links;
+
+    #[test]
+    fn extracts_unique_same_origin_heading_links() {
+        let base = url::Url::parse("https://example.org/news").unwrap();
+        let html = r#"<h2><a href="/story/1#top">First story</a></h2>
+            <a href="/story/1"><h3>Duplicate</h3></a>
+            <h3><a href="https://other.org/story">External</a></h3>
+            <a href="/story/2"><h2>Second story</h2></a>"#;
+        let entries = parse_heading_links(&base, html, 5);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].link, "https://example.org/story/1");
+        assert_eq!(entries[1].title, "Second story");
     }
 }

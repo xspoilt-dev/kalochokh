@@ -54,7 +54,7 @@ export default function Sources({ sources, categories }: { sources: NewsSource[]
                                 </div>
 
                                 <div>
-                                    <label className="mb-1 block text-xs font-semibold">RSS / Feed URL</label>
+                                    <label className="mb-1 block text-xs font-semibold">Feed or website URL</label>
                                     <input
                                         type="url"
                                         name="feed_url"
@@ -77,6 +77,7 @@ export default function Sources({ sources, categories }: { sources: NewsSource[]
                                         >
                                             <option value="rss">RSS / Atom</option>
                                             <option value="api">JSON API</option>
+                                            <option value="web">Website headings (HTTPS)</option>
                                         </select>
                                     </div>
                                     <div>
@@ -95,17 +96,10 @@ export default function Sources({ sources, categories }: { sources: NewsSource[]
                                     </div>
                                 </div>
 
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold">Publishing policy</label>
-                                    <select
-                                        name="automation_mode"
-                                        defaultValue="review_required"
-                                        className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-                                    >
-                                        <option value="review_required">Require editorial review</option>
-                                        <option value="auto_publish">Publish automatically</option>
-                                    </select>
-                                </div>
+                                <input type="hidden" name="automation_mode" value="review_required" />
+                                <p className="text-sm text-neutral-500">
+                                    Imports create source-linked leads for review. No AI calls or automatic publication.
+                                </p>
 
                                 <label className="flex items-center gap-2 text-xs font-medium">
                                     <input
@@ -153,7 +147,7 @@ export default function Sources({ sources, categories }: { sources: NewsSource[]
                                                 }`}
                                             >
                                                 {source.automation_mode === 'auto_publish'
-                                                    ? 'Auto-publish'
+                                                    ? 'Legacy auto-publish · review enforced'
                                                     : 'Review required'}
                                             </span>
                                             {source.category && (

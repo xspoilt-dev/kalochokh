@@ -53,6 +53,11 @@ impl SiteSetting {
 
     pub fn defaults() -> HashMap<String, String> {
         HashMap::from([
+            ("contact_email".to_string(), String::new()),
+            ("contact_phone".to_string(), String::new()),
+            ("office_address".to_string(), String::new()),
+            ("copyright_notice".to_string(), String::new()),
+            ("footer_links".to_string(), "[]".to_string()),
             ("portal_name".to_string(), "কালোচোখ".to_string()),
             ("portal_tagline".to_string(), "সত্যের পাশে, সবসময়".to_string()),
             ("breaking_ticker_enabled".to_string(), "true".to_string()),

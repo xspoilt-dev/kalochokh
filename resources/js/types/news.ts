@@ -59,7 +59,7 @@ export interface NewsSource {
     id: number;
     name: string;
     feed_url: string;
-    source_type: 'rss' | 'api' | 'manual';
+    source_type: 'rss' | 'api' | 'web' | 'manual';
     default_category_id: number | null;
     automation_mode: 'review_required' | 'auto_publish';
     is_active: boolean;

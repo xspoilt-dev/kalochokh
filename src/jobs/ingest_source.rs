@@ -1,9 +1,8 @@
 use laravel::model::{create, update};
 use laravel::queue::{Queueable, job};
 
-use crate::actions::publish_article;
-use crate::models::{Article, ArticleStatus, AutomationMode, Category, NewsSource};
-use crate::services::{ai_writer, rss};
+use crate::models::{Article, ArticleStatus, Category, NewsSource, SourceType};
+use crate::services::rss;
 use crate::support::slug::make_slug;
 
 #[derive(Queueable)]
@@ -22,7 +21,15 @@ impl IngestSource {
             return Ok(());
         }
 
-        let entries = match rss::fetch_rss_entries(&source.feed_url, 5).await {
+        if source.source_type == SourceType::Manual {
+            return Ok(());
+        }
+        let entries = match match source.source_type {
+            SourceType::Rss => rss::fetch_rss_entries(&source.feed_url, 5).await,
+            SourceType::Api => rss::fetch_api_entries(&source.feed_url, 5).await,
+            SourceType::Web => rss::fetch_web_entries(&source.feed_url, 5).await,
+            SourceType::Manual => unreachable!(),
+        } {
             Ok(items) => items,
             Err(err) => {
                 update!(source {
@@ -54,38 +61,28 @@ impl IngestSource {
                 continue;
             }
 
-            let drafted =
-                ai_writer::draft_bangla_article(&source.name, &entry.title, &entry.summary, &entry.link).await;
-
-            let mut slug = make_slug(&drafted.title);
+            if !rss::is_web_url(&entry.link) {
+                continue;
+            }
+            let mut slug = make_slug(&entry.title);
             if Article::query().filter(Article::slug.eq(&slug)).exists().await? {
                 slug = format!("{slug}-{}", laravel::now().timestamp().as_second());
             }
 
-            let tldr_json = serde_json::to_string(&drafted.tldr_points).unwrap_or_default();
-            let article = create!(Article {
+            create!(Article {
                 category_id,
                 source_id: Some(source.id),
-                title: drafted.title,
-                subtitle: drafted.subtitle,
+                title: entry.title,
                 slug,
-                summary: drafted.summary,
-                tldr_points: Some(tldr_json),
-                body: drafted.body,
-                cover_image_url: entry.image_url,
+                summary: "Source lead — verify facts and write an original report before publishing.",
+                body: format!("Source: {}\n{}", source.name, entry.link),
                 source_name: Some(source.name.clone()),
                 source_url: Some(entry.link),
                 status: ArticleStatus::PendingReview,
-                is_ai_assisted: true,
-                publish_web: true,
-                publish_telegram: true,
-                social_caption: Some(drafted.social_caption),
+                is_ai_assisted: false,
+                publish_web: false,
             })
             .await?;
-
-            if source.automation_mode == AutomationMode::AutoPublish {
-                publish_article(article).await?;
-            }
         }
 
         update!(source {

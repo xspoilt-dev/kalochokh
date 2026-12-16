@@ -1,8 +1,16 @@
+import { useState } from 'react';
 import { Form } from '@inertiajs/react';
 
 import { CpLayout } from '../../layouts/CpLayout';
 
 export default function Settings({ settings }: { settings: Record<string, string> }) {
+    let links: { label: string; url: string }[] = [];
+    try {
+        links = JSON.parse(settings.footer_links || '[]');
+    } catch {
+        /* Empty configuration */
+    }
+    const [footerLinks, setFooterLinks] = useState(links);
     const tickerEnabled = settings.breaking_ticker_enabled !== 'false';
 
     return (
@@ -46,6 +54,24 @@ export default function Settings({ settings }: { settings: Record<string, string
                                     />
                                 </div>
 
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    {[
+                                        ['contact_email', 'Public contact email', 'email'],
+                                        ['contact_phone', 'Public phone', 'tel'],
+                                        ['office_address', 'Office address', 'text'],
+                                        ['copyright_notice', 'Copyright notice', 'text'],
+                                    ].map(([key, label, type]) => (
+                                        <label key={key} className="block text-sm font-semibold">
+                                            {label}
+                                            <input
+                                                name={key}
+                                                type={type}
+                                                defaultValue={settings[key] || ''}
+                                                className="mt-1 w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 font-normal dark:bg-neutral-900"
+                                            />
+                                        </label>
+                                    ))}
+                                </div>
                                 <label className="flex items-center gap-2.5 text-sm font-semibold">
                                     <input
                                         type="checkbox"
@@ -115,6 +141,58 @@ export default function Settings({ settings }: { settings: Record<string, string
                             </div>
                         </section>
 
+                        <section className="rounded-xl border border-neutral-200 bg-white p-6 dark:bg-neutral-900">
+                            <h2 className="mb-2 text-lg font-bold">Footer links</h2>
+                            <p className="mb-4 text-sm text-neutral-500">
+                                Add links to your contact, privacy and editorial policy pages. Use HTTPS URLs or local
+                                paths.
+                            </p>
+                            <input type="hidden" name="footer_links" value={JSON.stringify(footerLinks)} />
+                            {footerLinks.map((link, i) => (
+                                <div key={i} className="mb-3 flex gap-2">
+                                    <input
+                                        aria-label="Link label"
+                                        placeholder="Label"
+                                        value={link.label}
+                                        onChange={(e) =>
+                                            setFooterLinks(
+                                                footerLinks.map((l, n) =>
+                                                    n === i ? { ...l, label: e.target.value } : l,
+                                                ),
+                                            )
+                                        }
+                                        className="min-w-0 flex-1 border px-2"
+                                    />
+                                    <input
+                                        aria-label="Link URL"
+                                        placeholder="/privacy or https://..."
+                                        value={link.url}
+                                        onChange={(e) =>
+                                            setFooterLinks(
+                                                footerLinks.map((l, n) =>
+                                                    n === i ? { ...l, url: e.target.value } : l,
+                                                ),
+                                            )
+                                        }
+                                        className="min-w-0 flex-1 border px-2"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={() => setFooterLinks(footerLinks.filter((_, n) => n !== i))}
+                                    >
+                                        Remove
+                                    </button>
+                                </div>
+                            ))}
+                            <button
+                                type="button"
+                                className="cp-btn"
+                                disabled={footerLinks.length >= 8}
+                                onClick={() => setFooterLinks([...footerLinks, { label: '', url: '' }])}
+                            >
+                                Add link
+                            </button>
+                        </section>
                         <div className="flex justify-end">
                             <button
                                 type="submit"

@@ -22,6 +22,16 @@ pub struct UpdateSettingsInput {
     #[validate(max_length(300))]
     pub telegram_url: Option<String>,
     pub footer_about: Option<String>,
+    #[validate(email, max_length(254))]
+    pub contact_email: Option<String>,
+    #[validate(max_length(80))]
+    pub contact_phone: Option<String>,
+    #[validate(max_length(500))]
+    pub office_address: Option<String>,
+    #[validate(max_length(300))]
+    pub copyright_notice: Option<String>,
+    #[validate(max_length(4000))]
+    pub footer_links: Option<String>,
     pub default_hashtags: Option<String>,
 }
 
@@ -40,6 +50,29 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     user.authorize(SiteSettingPolicy::manage, ()).await?;
 
+    let links: Vec<serde_json::Value> =
+        serde_json::from_str(input.footer_links.as_deref().unwrap_or("[]")).unwrap_or_default();
+    if links.len() > 8
+        || links.iter().any(|link| {
+            let label = link["label"].as_str().unwrap_or_default().trim();
+            let url = link["url"].as_str().unwrap_or_default();
+            label.is_empty()
+                || label.len() > 120
+                || !(url.starts_with("https://") || (url.starts_with('/') && !url.starts_with("//")))
+                || url.contains('\\')
+        })
+    {
+        laravel::validation::invalid!(footer_links => "Enter valid labels and HTTPS or local URLs.");
+    }
+    for (key, value) in [
+        ("contact_email", input.contact_email.as_deref()),
+        ("contact_phone", input.contact_phone.as_deref()),
+        ("office_address", input.office_address.as_deref()),
+        ("copyright_notice", input.copyright_notice.as_deref()),
+        ("footer_links", input.footer_links.as_deref()),
+    ] {
+        SiteSetting::set_value(key, value.unwrap_or_default().trim()).await?;
+    }
     SiteSetting::set_value("portal_name", input.portal_name.trim()).await?;
     SiteSetting::set_value("portal_tagline", input.portal_tagline.trim()).await?;
     SiteSetting::set_value(
