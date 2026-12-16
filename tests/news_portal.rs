@@ -1,0 +1,200 @@
+use app::jobs::ingest_source::IngestSource;
+use app::models::{
+    Article, ArticleStatus, AutomationMode, Category, NewsSource, SiteSetting, SocialDispatch, SourceType, User,
+};
+use laravel::http::client;
+use laravel::model::create;
+use laravel::testing::prelude::*;
+
+#[laravel::test]
+async fn public_readers_see_published_news_and_feeds(app: Application) -> laravel::Result<()> {
+    app.seed(app::seeders::database).await;
+
+    app.get("/category/national")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Public/CategoryShow")
+        .has("articles.data");
+
+    app.get("/search?q=ডিজিটাল")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Public/Search")
+        .has("articles.data");
+
+    app.get("/rss.xml")
+        .await
+        .assert_ok()
+        .assert_see("<rss version=\"2.0\">")
+        .assert_see("কালোচোখ");
+
+    app.get("/sitemap.xml").await.assert_ok().assert_see("<urlset");
+
+    let pending = Article::query()
+        .filter(Article::status.eq(ArticleStatus::PendingReview))
+        .first()
+        .await?
+        .expect("seeded pending review article");
+
+    app.get(format!("/news/{}", pending.id)).await.assert_not_found();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn guests_and_non_admins_cannot_access_cp_panel(app: Application) -> laravel::Result<()> {
+    app.get("/cp").await.assert_redirect_to("/cp/login");
+    app.get("/admin").await.assert_not_found();
+
+    let regular_user = create!(User {
+        name: "পাঠক",
+        email: "reader@kalochokh.com",
+        password: "password",
+        role: "reader",
+    })
+    .await?;
+
+    app.get("/cp").acting_as(&regular_user).await.assert_forbidden();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn cp_admin_can_write_sanitize_html_publish_and_dispatch(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let category = create!(Category {
+        name_bn: "জাতীয়",
+        slug: "national",
+    })
+    .await?;
+
+    app.post("/cp/articles")
+        .acting_as(&admin)
+        .json(json!({
+            "category_id": category.id,
+            "title": "ঢাকায় নতুন প্রযুক্তি হাব উদ্বোধন",
+            "subtitle": "উদ্যোগ",
+            "summary": "তরুণ উদ্যোক্তাদের জন্য নতুন প্রযুক্তি কেন্দ্র চালু হয়েছে।",
+            "body": "<p>বিস্তারিত প্রতিবেদনে বলা হয়েছে নতুন এই কেন্দ্রে আধুনিক ল্যাব থাকবে।</p><script>alert(1)</script>",
+            "tags": "ঢাকা, প্রযুক্তি",
+            "status": "published",
+            "is_breaking": true,
+            "is_featured": true,
+            "publish_web": true,
+            "publish_telegram": true,
+            "publish_facebook": true,
+            "publish_instagram": false,
+            "publish_x": true
+        }))
+        .await
+        .assert_redirect();
+
+    let article = Article::query()
+        .filter(Article::title.eq("ঢাকায় নতুন প্রযুক্তি হাব উদ্বোধন"))
+        .first()
+        .await?
+        .expect("article should be saved");
+
+    assert_eq!(article.status, ArticleStatus::Published);
+    assert!(article.published_at.is_some());
+    assert!(!article.body.contains("<script>"));
+
+    let dispatches = SocialDispatch::query()
+        .filter(SocialDispatch::article_id.eq(article.id))
+        .get()
+        .await?;
+    assert_eq!(dispatches.len(), 3);
+
+    app.get(format!("/news/{}/{}", article.id, article.slug))
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .component("Public/ArticleShow");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn cp_admin_can_manage_categories_settings_and_approve_drafts(app: Application) -> laravel::Result<()> {
+    let admin = User::factory().admin().create().await?;
+    let category = create!(Category {
+        name_bn: "প্রযুক্তি",
+        slug: "tech",
+    })
+    .await?;
+
+    app.post("/cp/categories")
+        .acting_as(&admin)
+        .json(json!({
+            "name_bn": "শিক্ষা",
+            "slug": "education",
+            "color": "#2563EB",
+            "sort_order": 9,
+            "is_active": true
+        }))
+        .await
+        .assert_redirect();
+
+    app.put("/cp/settings")
+        .acting_as(&admin)
+        .json(json!({
+            "portal_name": "কালোচোখ",
+            "portal_tagline": "সত্যের পাশে, সবসময়",
+            "breaking_ticker_enabled": true,
+            "facebook_url": "https://facebook.com/kalochokh",
+            "instagram_url": "https://instagram.com/kalochokh",
+            "x_url": "https://x.com/kalochokh",
+            "telegram_url": "https://t.me/kalochokh"
+        }))
+        .await
+        .assert_redirect();
+
+    let settings = SiteSetting::all_map().await;
+    assert_eq!(
+        settings.get("facebook_url").map(String::as_str),
+        Some("https://facebook.com/kalochokh")
+    );
+
+    let source = create!(NewsSource {
+        name: "টেস্ট ফিড",
+        feed_url: "https://feed.example.test/rss.xml",
+        source_type: SourceType::Rss,
+        default_category_id: Some(category.id),
+        automation_mode: AutomationMode::ReviewRequired,
+        is_active: true,
+    })
+    .await?;
+
+    let _http = client::fake().with(
+        "feed.example.test/*",
+        r#"<rss><channel><item>
+            <title>নতুন বাংলা এআই মডেল উন্মুক্ত</title>
+            <link>https://feed.example.test/story/1</link>
+            <description>গবেষকেরা নতুন ওপেন সোর্স মডেল প্রকাশ করেছেন।</description>
+        </item></channel></rss>"#,
+    );
+
+    IngestSource { source_id: source.id }.handle().await?;
+
+    let drafted = Article::query()
+        .filter(Article::source_url.eq("https://feed.example.test/story/1"))
+        .first()
+        .await?
+        .expect("ingested draft should exist");
+
+    assert_eq!(drafted.status, ArticleStatus::PendingReview);
+    assert!(drafted.is_ai_assisted);
+
+    app.post(format!("/cp/articles/{}/publish", drafted.id))
+        .acting_as(&admin)
+        .from("/cp")
+        .await
+        .assert_redirect();
+
+    let published = Article::find_or_fail(drafted.id).await?;
+    assert_eq!(published.status, ArticleStatus::Published);
+
+    Ok(())
+}

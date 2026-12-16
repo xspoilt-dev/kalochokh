@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="bn">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <link rel="icon" type="image/png" href="/images/kalochokh-mark.png">
+        <script>try { document.documentElement.classList.toggle('dark',localStorage.getItem('kalochokh_theme')==='dark') } catch {}</script>
+
+        {{ vite_react_refresh() }}
+        {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
+        {{ inertia_head }}
+    </head>
+    <body class="bg-white text-[#111216] antialiased selection:bg-[#E10600]/15 selection:text-[#E10600] dark:bg-[#0B0C10] dark:text-[#F4F4F6]">
+        {{ inertia }}
+    </body>
+</html>
