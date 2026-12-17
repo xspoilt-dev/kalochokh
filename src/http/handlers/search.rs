@@ -1,4 +1,4 @@
-use laravel::head::{self, Head};
+use laravel::head::{self, Head, Robots};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
@@ -14,11 +14,15 @@ pub struct SearchQuery {
 pub async fn index(Query(filters): Query<SearchQuery>) -> laravel::Result<Page> {
     let q = filters.q.unwrap_or_default().trim().to_string();
     let popular = filters.sort.as_deref() == Some("popular");
-    head::merge(Head::new().title(if q.is_empty() {
-        "সংবাদ আর্কাইভ".to_string()
-    } else {
-        format!("খুঁজুন: {q}")
-    }));
+    head::merge(
+        Head::new()
+            .robots([Robots::NoIndex, Robots::Follow])
+            .title(if q.is_empty() {
+                "সংবাদ আর্কাইভ".to_string()
+            } else {
+                format!("খুঁজুন: {q}")
+            }),
+    );
 
     let mut query = Article::query()
         .with(Article::category)

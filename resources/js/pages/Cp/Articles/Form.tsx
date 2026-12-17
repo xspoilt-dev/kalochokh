@@ -1,8 +1,12 @@
 import { Link, router, useForm } from '@inertiajs/react';
+import { Eye } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useState, useEffect } from 'react';
 
 import { articleUrl } from '../../../components/ArticleCard';
+import { useDialogs } from '../../../components/Dialogs';
 import { PhotocardPreview } from '../../../components/PhotocardPreview';
+import { ArticleAssistant } from '../../../components/ArticleAssistant';
+import { ArticleKeywords } from '../../../components/ArticleKeywords';
 import { RichTextEditor } from '../../../components/RichTextEditor';
 import { CpLayout, useStaff } from '../../../layouts/CpLayout';
 import { parseTldrPoints } from '../../../lib/bangla';
@@ -33,20 +37,30 @@ export default function ArticleForm({
     mediaAssets,
     article,
     dispatches,
+    providers = [],
 }: {
     categories: Category[];
     authors: StaffUser[];
     mediaAssets: MediaAsset[];
     article: Article | null;
     dispatches: SocialDispatch[];
+    providers?: { id: number; name: string }[];
 }) {
     const { editor, user } = useStaff();
+    const dialogs = useDialogs();
     const isEditing = article !== null;
     const initialBullets = parseTldrPoints(article?.tldr_points);
     const [bullets, setBullets] = useState<string[]>(initialBullets.length > 0 ? initialBullets : ['', '', '']);
     const [uploading, setUploading] = useState(false);
     const [uploadError, setUploadError] = useState<string | null>(null);
     const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+    const [briefProvider, setBriefProvider] = useState('');
+    const [brief, setBrief] = useState('');
+    const [briefError, setBriefError] = useState('');
+    const [briefLoading, setBriefLoading] = useState(false);
+    const [draftNotes, setDraftNotes] = useState('');
+    const [draftLoading, setDraftLoading] = useState(false);
+    const [draftError, setDraftError] = useState('');
 
     const form = useForm({
         category_id: article?.category_id ?? categories[0]?.id ?? 1,
@@ -67,6 +81,7 @@ export default function ArticleForm({
         scheduled_at: toDatetimeLocal(article?.scheduled_at),
         is_breaking: article?.is_breaking ?? false,
         is_featured: article?.is_featured ?? false,
+        is_ai_assisted: article?.is_ai_assisted ?? false,
         publish_web: article?.publish_web ?? true,
         publish_telegram: article?.publish_telegram ?? false,
         publish_facebook: article?.publish_facebook ?? false,
@@ -128,17 +143,26 @@ export default function ArticleForm({
 
     const selectedCategory = categories.find((c) => c.id === Number(form.data.category_id));
 
-    const submitWithStatus = (targetStatus: ArticleStatus) => {
+    const submitWithStatus = async (targetStatus: ArticleStatus) => {
         if (
             targetStatus === 'published' &&
             article?.status !== 'published' &&
-            !window.confirm('Publish now and share on the selected channels?')
+            !(await dialogs.confirm({
+                title: 'Publish article?',
+                description: 'Publish now and share on the selected channels.',
+                confirmLabel: 'Publish',
+            }))
         )
             return;
         if (
             article?.status === 'published' &&
             targetStatus !== 'published' &&
-            !window.confirm('Unpublish this article?')
+            !(await dialogs.confirm({
+                title: 'Unpublish article?',
+                description: 'The article will be removed from the public site.',
+                confirmLabel: 'Unpublish',
+                tone: 'danger',
+            }))
         )
             return;
         const cleanedBullets = bullets.map((b) => b.trim()).filter(Boolean);
@@ -180,7 +204,7 @@ export default function ArticleForm({
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
         if (recoverable || form.processing || uploading) return;
-        submitWithStatus(form.data.status);
+        void submitWithStatus(form.data.status);
     };
 
     const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -220,7 +244,81 @@ export default function ArticleForm({
         router.post(`/cp/articles/${article.id}/dispatch`, {}, { preserveScroll: true });
     };
 
-    const seoPreviewTitle = form.data.meta_title.trim() || form.data.title.trim() || 'Article headline | Kalochokh';
+    async function generateBrief() {
+        if (
+            !article ||
+            !briefProvider ||
+            !(await dialogs.confirm({
+                title: 'Generate editorial brief?',
+                description: 'The saved headline will be sent to the provider. Token charges may apply.',
+                confirmLabel: 'Generate brief',
+            }))
+        )
+            return;
+        setBriefLoading(true);
+        setBriefError('');
+        setBrief('');
+        try {
+            const response = await fetch('/cp/articles/' + article.id + '/editorial-brief', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': getXsrfToken(),
+                },
+                body: JSON.stringify({ provider_id: Number(briefProvider) }),
+            });
+            if (!response.ok) throw new Error('Could not generate the brief.');
+            const result = (await response.json()) as { brief?: string; error?: string };
+            if (result.error) throw new Error(result.error);
+            setBrief(result.brief ?? '');
+        } catch (error) {
+            setBriefError(error instanceof Error ? error.message : 'Could not generate the brief.');
+        } finally {
+            setBriefLoading(false);
+        }
+    }
+
+    async function generateDraft() {
+        if (
+            !article ||
+            !briefProvider ||
+            !(await dialogs.confirm({
+                title: 'Generate article draft?',
+                description:
+                    'Source material will be sent to the provider and the current form text replaced. Token charges may apply.',
+                confirmLabel: 'Generate draft',
+            }))
+        )
+            return;
+        setDraftLoading(true);
+        setDraftError('');
+        try {
+            const response = await fetch('/cp/articles/' + article.id + '/draft', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': getXsrfToken(),
+                },
+                body: JSON.stringify({ provider_id: Number(briefProvider), notes: draftNotes || null }),
+            });
+            if (!response.ok) throw new Error('Could not generate the article.');
+            const result = (await response.json()) as {
+                draft?: { title: string; summary: string; body: string };
+                error?: string;
+            };
+            if (!result.draft) throw new Error(result.error ?? 'The provider returned no draft.');
+            const draft = result.draft;
+            form.setData((data) => ({ ...data, ...draft, is_ai_assisted: true }));
+        } catch (error) {
+            setDraftError(error instanceof Error ? error.message : 'Could not generate the article.');
+        } finally {
+            setDraftLoading(false);
+        }
+    }
+
+    const seoPreviewTitle = form.data.meta_title.trim() || form.data.title.trim() || 'Article headline';
     const seoPreviewDesc =
         form.data.meta_description.trim() ||
         form.data.summary.trim() ||
@@ -238,7 +336,7 @@ export default function ArticleForm({
                             rel="noreferrer"
                             className="rounded-xl border border-neutral-200 bg-white px-3.5 py-2 text-xs font-semibold text-neutral-700 hover:border-[#E10600] dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
                         >
-                            ↗ Preview
+                            <Eye size={15} className="mr-1 inline" /> Preview saved
                         </a>
                     )}
                     {form.data.status === 'draft' && (
@@ -262,6 +360,79 @@ export default function ArticleForm({
                 </div>
             }
         >
+            {article && providers.length > 0 && (
+                <details className="panel mb-4 space-y-3">
+                    <summary className="cursor-pointer font-bold mb-3">AI writing tools</summary>
+                    <p className="text-sm text-neutral-500">
+                        Generate reporting questions from the saved headline. Review the result before using it.
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                        <select
+                            aria-label="LLM provider"
+                            value={briefProvider}
+                            onChange={(e) => setBriefProvider(e.target.value)}
+                            className="rounded-lg border border-neutral-300 bg-transparent p-2 dark:border-neutral-700"
+                        >
+                            <option value="">Select provider</option>
+                            {providers.map((provider) => (
+                                <option key={provider.id} value={provider.id}>
+                                    {provider.name}
+                                </option>
+                            ))}
+                        </select>
+                        <button
+                            type="button"
+                            className="cp-btn"
+                            disabled={!briefProvider || briefLoading}
+                            onClick={generateBrief}
+                        >
+                            {briefLoading ? 'Generating…' : 'Generate brief'}
+                        </button>
+                    </div>
+                    {article && (article.status === 'draft' || article.status === 'pending_review') && (
+                        <div className="space-y-2">
+                            <label className="block text-sm font-semibold">
+                                Verified reporting notes
+                                <textarea
+                                    value={draftNotes}
+                                    onChange={(e) => setDraftNotes(e.target.value)}
+                                    maxLength={12000}
+                                    placeholder="Optional. Leave blank to use available source material."
+                                    className="mt-1 block w-full rounded-lg border border-neutral-300 bg-transparent p-2 dark:border-neutral-700"
+                                />
+                            </label>
+                            <button
+                                type="button"
+                                className="cp-primary"
+                                disabled={!briefProvider || draftLoading}
+                                onClick={generateDraft}
+                            >
+                                {draftLoading ? 'Writing…' : 'Generate article draft'}
+                            </button>
+                            <p className="text-xs text-neutral-500">
+                                Review and save the generated text. Source material is sent to the selected provider.
+                            </p>
+                            {draftError && (
+                                <p role="alert" className="text-sm text-red-600">
+                                    {draftError}
+                                </p>
+                            )}
+                        </div>
+                    )}
+                    {briefError && (
+                        <p role="alert" className="text-red-600">
+                            {briefError}
+                        </p>
+                    )}
+                    {brief && <pre className="whitespace-pre-wrap text-sm">{brief}</pre>}
+                </details>
+            )}
+            {article &&
+                editor &&
+                providers.length === 0 &&
+                (article.status === 'draft' || article.status === 'pending_review') && (
+                    <p className="panel mb-4 text-sm">Configure an enabled LLM provider to generate article drafts.</p>
+                )}
             {recoverable && (
                 <div className="panel mb-4 flex flex-wrap items-center gap-3">
                     This tab has an unsaved draft.
@@ -283,8 +454,16 @@ export default function ArticleForm({
                 <div className="panel mb-4 text-sm">
                     Source lead ·{' '}
                     <a className="text-blue-700 underline" href={article.source_url} target="_blank" rel="noreferrer">
-                        Verify original source ↗
+                        Verify original source
                     </a>
+                    {article.draft_generation_status === 'queued' && (
+                        <p className="mt-2 text-blue-700">Article writing is queued.</p>
+                    )}
+                    {article.draft_generation_error && (
+                        <p role="alert" className="mt-2 text-red-600">
+                            Writing failed. {article.draft_generation_error}
+                        </p>
+                    )}
                     <p className="mt-1 text-neutral-500">
                         Verify facts and replace the lead with an original report before publishing.
                     </p>
@@ -381,6 +560,25 @@ export default function ArticleForm({
                                     Article body (rich text editor) *
                                 </label>
                                 <RichTextEditor
+                                    assistant={
+                                        editor
+                                            ? (instance) => (
+                                                  <ArticleAssistant
+                                                      editor={instance}
+                                                      providers={providers}
+                                                      article={form.data}
+                                                      admin={user?.role === 'admin'}
+                                                      onApply={(field, value, assisted) =>
+                                                          form.setData((data) => ({
+                                                              ...data,
+                                                              [field]: value,
+                                                              is_ai_assisted: assisted,
+                                                          }))
+                                                      }
+                                                  />
+                                              )
+                                            : undefined
+                                    }
                                     key={String(restored)}
                                     value={form.data.body}
                                     onChange={(html) => form.setData('body', html)}
@@ -474,21 +672,10 @@ export default function ArticleForm({
                     </div>
 
                     {/* SEO & Tags */}
-                    <div className="rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-[#14161D]">
-                        <h2 className="mb-4 font-display text-base font-bold">Tags and SEO</h2>
-                        <div className="space-y-4">
-                            <div>
-                                <label className="mb-1 block text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                                    Tags (comma-separated)
-                                </label>
-                                <input
-                                    type="text"
-                                    value={form.data.tags}
-                                    onChange={(e) => form.setData('tags', e.target.value)}
-                                    placeholder="Add topics or locations"
-                                    className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-                                />
-                            </div>
+                    <details className="panel">
+                        <summary className="cursor-pointer font-bold">Keywords and SEO</summary>
+                        <div className="mt-4 space-y-4">
+                            <ArticleKeywords article={form.data} onChange={(value) => form.setData('tags', value)} />
                             <div className="grid gap-4 sm:grid-cols-2">
                                 <div>
                                     <label className="mb-1 block text-xs font-semibold text-neutral-600 dark:text-neutral-400">
@@ -496,6 +683,8 @@ export default function ArticleForm({
                                     </label>
                                     <input
                                         type="text"
+                                        aria-label="Meta title"
+                                        maxLength={255}
                                         value={form.data.meta_title}
                                         onChange={(e) => form.setData('meta_title', e.target.value)}
                                         placeholder="Defaults to the headline"
@@ -508,6 +697,7 @@ export default function ArticleForm({
                                     </label>
                                     <input
                                         type="text"
+                                        aria-label="Meta description"
                                         value={form.data.meta_description}
                                         onChange={(e) => form.setData('meta_description', e.target.value)}
                                         placeholder="Defaults to the summary"
@@ -518,19 +708,21 @@ export default function ArticleForm({
 
                             {/* Google Snippet Preview */}
                             <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-950">
-                                <p className="text-[11px] font-semibold text-neutral-400">Google search preview</p>
+                                <p className="text-[11px] font-semibold text-neutral-400">
+                                    Search preview (approximate)
+                                </p>
                                 <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
-                                    kalochokh.com › news › {form.data.slug || 'article-slug'}
+                                    news › {article?.id ?? '…'} › {form.data.slug || 'article-slug'}
                                 </p>
                                 <p className="mt-0.5 text-base font-semibold text-blue-700 dark:text-blue-400">
-                                    {seoPreviewTitle}
+                                    {seoPreviewTitle} | কালোচোখ
                                 </p>
                                 <p className="mt-0.5 line-clamp-2 text-xs text-neutral-600 dark:text-neutral-400">
                                     {seoPreviewDesc}
                                 </p>
                             </div>
                         </div>
-                    </div>
+                    </details>
                 </div>
 
                 {/* Right Editorial Inspector */}
@@ -703,19 +895,19 @@ export default function ArticleForm({
                         </>
                     )}
                     {/* Live Photocard Preview */}
-                    <div className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#14161D]">
-                        <h2 className="mb-3 font-display text-base font-bold">Social card preview</h2>
+                    <details className="panel ">
+                        <summary className="cursor-pointer font-bold mb-3">Social card preview</summary>
                         <PhotocardPreview
                             title={form.data.title}
                             categoryName={selectedCategory?.name_bn ?? 'Latest'}
                             coverImageUrl={form.data.cover_image_url || null}
                             isBreaking={form.data.is_breaking}
                         />
-                    </div>
+                    </details>
 
                     {isEditing && dispatches.length > 0 && (
-                        <div className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#14161D]">
-                            <h2 className="mb-3 font-display text-base font-bold">Delivery history</h2>
+                        <details className="panel ">
+                            <summary className="cursor-pointer font-bold mb-3">Delivery history</summary>
                             <div className="space-y-2 text-xs">
                                 {dispatches.map((d) => (
                                     <div
@@ -732,7 +924,7 @@ export default function ArticleForm({
                                     </div>
                                 ))}
                             </div>
-                        </div>
+                        </details>
                     )}
 
                     <div className="flex gap-2">

@@ -11,6 +11,10 @@ pub struct UpdateSettingsInput {
     pub portal_name: String,
     #[validate(required, max_length(180))]
     pub portal_tagline: String,
+    #[validate(max_length(150))]
+    pub homepage_title: Option<String>,
+    #[validate(max_length(350))]
+    pub homepage_description: Option<String>,
     #[serde(default)]
     pub breaking_ticker_enabled: bool,
     #[validate(max_length(300))]
@@ -65,6 +69,8 @@ pub async fn update(
         laravel::validation::invalid!(footer_links => "Enter valid labels and HTTPS or local URLs.");
     }
     for (key, value) in [
+        ("homepage_title", input.homepage_title.as_deref()),
+        ("homepage_description", input.homepage_description.as_deref()),
         ("contact_email", input.contact_email.as_deref()),
         ("contact_phone", input.contact_phone.as_deref()),
         ("office_address", input.office_address.as_deref()),

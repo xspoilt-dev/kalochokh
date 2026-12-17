@@ -1,10 +1,14 @@
+import { EditorDialog } from '../../components/EditorDialog';
+
 import { Form, router } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { CpLayout } from '../../layouts/CpLayout';
+import { useDialogs } from '../../components/Dialogs';
 import type { Category } from '../../types/news';
 
 export default function Categories({ categories }: { categories: Category[] }) {
+    const dialogs = useDialogs();
     const [editing, setEditing] = useState<Category | null>(null);
 
     const toggleActive = (cat: Category) => {
@@ -22,124 +26,134 @@ export default function Categories({ categories }: { categories: Category[] }) {
         );
     };
 
-    const removeCategory = (cat: Category) => {
-        if (typeof window !== 'undefined' && !window.confirm(`Delete the category “${cat.name_bn}”?`)) {
+    const removeCategory = async (cat: Category) => {
+        if (
+            !(await dialogs.confirm({
+                title: 'Delete category?',
+                description: `Delete “${cat.name_bn}”? Check its associated articles first.`,
+                tone: 'danger',
+                confirmLabel: 'Delete category',
+            }))
+        ) {
             return;
         }
         router.delete(`/cp/categories/${cat.id}`, { preserveScroll: true });
     };
 
+    const [showForm, setShowForm] = useState(false);
+    function closeForm() {
+        setShowForm(false);
+        setEditing(null);
+    }
     return (
-        <CpLayout title="Categories">
-            <div className="grid gap-6 lg:grid-cols-12">
-                {/* Create or Edit Form */}
-                <section className="rounded-2xl border border-neutral-200 bg-white p-5 lg:col-span-4 dark:border-neutral-800 dark:bg-[#14161D]">
-                    <div className="mb-4 flex items-center justify-between">
-                        <h2 className="font-display text-lg font-bold">{editing ? 'Edit category' : 'New category'}</h2>
-                        {editing && (
-                            <button
-                                type="button"
-                                onClick={() => setEditing(null)}
-                                className="text-xs font-semibold text-neutral-500 hover:text-[#E10600]"
-                            >
-                                Cancel
-                            </button>
-                        )}
-                    </div>
-
-                    <Form
-                        key={editing?.id ?? 'new'}
-                        action={editing ? `/cp/categories/${editing.id}` : '/cp/categories'}
-                        method={editing ? 'put' : 'post'}
-                        resetOnSuccess={!editing}
-                        onSuccess={() => setEditing(null)}
-                        className="space-y-3.5"
-                    >
-                        {({ errors, processing }) => (
-                            <>
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold">
-                                        Category name in Bangla *
-                                    </label>
-                                    <input
-                                        type="text"
-                                        name="name_bn"
-                                        required
-                                        defaultValue={editing?.name_bn ?? ''}
-                                        placeholder="Enter the category name"
-                                        className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-                                    />
-                                    {errors.name_bn && <p className="mt-1 text-xs text-[#E10600]">{errors.name_bn}</p>}
-                                </div>
-
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold">URL slug</label>
-                                    <input
-                                        type="text"
-                                        name="slug"
-                                        defaultValue={editing?.slug ?? ''}
-                                        placeholder="education"
-                                        className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-                                    />
-                                </div>
-
-                                <div>
-                                    <label className="mb-1 block text-xs font-semibold">Description</label>
-                                    <input
-                                        type="text"
-                                        name="description"
-                                        defaultValue={editing?.description ?? ''}
-                                        placeholder="Describe this section for readers"
-                                        className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
-                                    />
-                                </div>
-
-                                <div className="grid grid-cols-2 gap-3">
+        <CpLayout
+            title="Categories"
+            actions={
+                <button type="button" className="cp-primary" onClick={() => setShowForm(true)}>
+                    Add category
+                </button>
+            }
+        >
+            <div>
+                {showForm && (
+                    <EditorDialog label={editing ? 'Edit category' : 'Add category'} onClose={closeForm}>
+                        <h2 className="mb-4 font-display text-lg font-bold">
+                            {editing ? 'Edit category' : 'New category'}
+                        </h2>{' '}
+                        <Form
+                            key={editing?.id ?? 'new'}
+                            action={editing ? `/cp/categories/${editing.id}` : '/cp/categories'}
+                            method={editing ? 'put' : 'post'}
+                            resetOnSuccess={!editing}
+                            onSuccess={closeForm}
+                            className="space-y-3.5"
+                        >
+                            {({ errors, processing }) => (
+                                <>
                                     <div>
-                                        <label className="mb-1 block text-xs font-semibold">Color</label>
+                                        <label className="mb-1 block text-xs font-semibold">
+                                            Category name in Bangla *
+                                        </label>
                                         <input
-                                            type="color"
-                                            name="color"
-                                            defaultValue={editing?.color ?? '#E10600'}
-                                            className="h-10 w-full cursor-pointer rounded-xl border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900"
+                                            type="text"
+                                            name="name_bn"
+                                            required
+                                            defaultValue={editing?.name_bn ?? ''}
+                                            placeholder="Enter the category name"
+                                            className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
                                         />
+                                        {errors.name_bn && (
+                                            <p className="mt-1 text-xs text-[#E10600]">{errors.name_bn}</p>
+                                        )}
                                     </div>
+
                                     <div>
-                                        <label className="mb-1 block text-xs font-semibold">Display order</label>
+                                        <label className="mb-1 block text-xs font-semibold">URL slug</label>
                                         <input
-                                            type="number"
-                                            name="sort_order"
-                                            defaultValue={editing?.sort_order ?? categories.length + 1}
+                                            type="text"
+                                            name="slug"
+                                            defaultValue={editing?.slug ?? ''}
+                                            placeholder="education"
                                             className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
                                         />
                                     </div>
-                                </div>
 
-                                <label className="flex items-center gap-2 text-xs font-medium">
-                                    <input
-                                        type="checkbox"
-                                        name="is_active"
-                                        value="1"
-                                        defaultChecked={editing ? editing.is_active : true}
-                                        className="rounded border-neutral-300 text-[#E10600]"
-                                    />
-                                    <span>Show in navigation</span>
-                                </label>
+                                    <div>
+                                        <label className="mb-1 block text-xs font-semibold">Description</label>
+                                        <input
+                                            type="text"
+                                            name="description"
+                                            defaultValue={editing?.description ?? ''}
+                                            placeholder="Describe this section for readers"
+                                            className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                                        />
+                                    </div>
 
-                                <button
-                                    type="submit"
-                                    disabled={processing}
-                                    className="w-full rounded-xl bg-[#E10600] py-2.5 text-sm font-bold text-white hover:opacity-90"
-                                >
-                                    {processing ? 'Saving…' : editing ? 'Save changes' : 'Add category'}
-                                </button>
-                            </>
-                        )}
-                    </Form>
-                </section>
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div>
+                                            <label className="mb-1 block text-xs font-semibold">Color</label>
+                                            <input
+                                                type="color"
+                                                name="color"
+                                                defaultValue={editing?.color ?? '#E10600'}
+                                                className="h-10 w-full cursor-pointer rounded-xl border border-neutral-300 bg-white p-1 dark:border-neutral-700 dark:bg-neutral-900"
+                                            />
+                                        </div>
+                                        <div>
+                                            <label className="mb-1 block text-xs font-semibold">Display order</label>
+                                            <input
+                                                type="number"
+                                                name="sort_order"
+                                                defaultValue={editing?.sort_order ?? categories.length + 1}
+                                                className="w-full rounded-xl border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+                                            />
+                                        </div>
+                                    </div>
 
-                {/* Category Table */}
-                <section className="rounded-2xl border border-neutral-200 bg-white p-5 lg:col-span-8 dark:border-neutral-800 dark:bg-[#14161D]">
+                                    <label className="flex items-center gap-2 text-xs font-medium">
+                                        <input
+                                            type="checkbox"
+                                            name="is_active"
+                                            value="1"
+                                            defaultChecked={editing ? editing.is_active : true}
+                                            className="rounded border-neutral-300 text-[#E10600]"
+                                        />
+                                        <span>Show in navigation</span>
+                                    </label>
+
+                                    <button
+                                        type="submit"
+                                        disabled={processing}
+                                        className="w-full rounded-xl bg-[#E10600] py-2.5 text-sm font-bold text-white hover:opacity-90"
+                                    >
+                                        {processing ? 'Saving…' : editing ? 'Save changes' : 'Add category'}
+                                    </button>
+                                </>
+                            )}
+                        </Form>
+                    </EditorDialog>
+                )}
+                <section className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#14161D]">
                     <h2 className="mb-4 font-display text-lg font-bold">All categories</h2>
                     <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
                         {categories.map((cat) => (
@@ -174,7 +188,10 @@ export default function Categories({ categories }: { categories: Category[] }) {
                                 <div className="flex items-center gap-2 text-xs font-semibold">
                                     <button
                                         type="button"
-                                        onClick={() => setEditing(cat)}
+                                        onClick={() => {
+                                            setEditing(cat);
+                                            setShowForm(true);
+                                        }}
                                         className="rounded-lg border border-neutral-200 px-3 py-1.5 hover:border-[#E10600] dark:border-neutral-700"
                                     >
                                         Edit

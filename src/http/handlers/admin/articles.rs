@@ -1,3 +1,4 @@
+use laravel::db::Builder;
 use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
@@ -6,7 +7,9 @@ use laravel::time::{Timestamp, civil::DateTime};
 use laravel::validation::invalid;
 
 use crate::actions::publish_article;
-use crate::models::{Article, ArticlePolicy, ArticleStatus, Category, MediaAsset, SocialDispatch, User};
+use crate::models::{
+    Article, ArticlePolicy, ArticleStatus, Category, LlmProvider, MediaAsset, NewsSource, SocialDispatch, User,
+};
 use crate::support::html::sanitize_article_html;
 use crate::support::slug::make_slug;
 
@@ -17,6 +20,11 @@ pub struct ArticleFilters {
     pub q: Option<String>,
     pub author_id: Option<u64>,
     pub placement: Option<String>,
+    pub source_id: Option<u64>,
+    pub generation: Option<String>,
+    pub from: Option<String>,
+    pub to: Option<String>,
+    pub sort: Option<String>,
 }
 
 #[laravel::input]
@@ -55,6 +63,8 @@ pub struct SaveArticleInput {
     #[serde(default)]
     pub is_featured: bool,
     #[serde(default)]
+    pub is_ai_assisted: bool,
+    #[serde(default)]
     pub publish_web: bool,
     #[serde(default)]
     pub publish_telegram: bool,
@@ -75,37 +85,24 @@ pub async fn index(
     head::merge(Head::new().title("Articles").hidden_from_robots());
 
     let status_filter = filters.status.as_deref().and_then(parse_status);
-    let q = filters.q.unwrap_or_default().trim().to_string();
-
-    let mut query = Article::query().with((Article::category, Article::author));
+    let q = filters.q.as_deref().unwrap_or_default().trim().to_string();
     let author_id = if user.can_publish() {
         filters.author_id
     } else {
         Some(user.id)
     };
-    if let Some(id) = author_id {
-        query = query.filter(Article::author_id.eq(id));
-    }
-    match filters.placement.as_deref() {
-        Some("breaking") => query = query.filter(Article::is_breaking.eq(true)),
-        Some("featured") => query = query.filter(Article::is_featured.eq(true)),
-        _ => {}
-    }
-    if let Some(status) = status_filter {
-        query = query.filter(Article::status.eq(status));
-    }
-    if let Some(cat_id) = filters.category_id {
-        query = query.filter(Article::category_id.eq(cat_id));
-    }
-    if !q.is_empty() {
-        query = query.filter(Article::title.contains(&q) | Article::summary.contains(&q) | Article::tags.contains(&q));
-    }
-
+    let mut query = filtered_articles(&filters, &user).with((Article::category, Article::author));
     if status_filter == Some(ArticleStatus::Scheduled) {
         query = query.order_by(Article::scheduled_at.asc());
+    } else {
+        query = match filters.sort.as_deref() {
+            Some("oldest") => query.order_by(Article::updated_at.asc()),
+            Some("views") => query.order_by(Article::views_count.desc()),
+            Some("newest") => query.order_by(Article::created_at.desc()),
+            _ => query.order_by(Article::updated_at.desc()),
+        };
     }
     let articles = query
-        .order_by(Article::updated_at.desc())
         .order_by(Article::id.desc())
         .paginate(15)
         .await?
@@ -114,6 +111,17 @@ pub async fn index(
     let categories = Category::query().order_by(Category::sort_order.asc()).get().await?;
 
     let authors = staff(&user).await?;
+    let sources: Vec<_> = if user.can_publish() {
+        NewsSource::query()
+            .order_by(NewsSource::name.asc())
+            .get()
+            .await?
+            .into_iter()
+            .map(|source| serde_json::json!({"id": source.id, "name": source.name}))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let mut pending = Article::query();
     if !user.can_publish() {
         pending = pending.filter(Article::author_id.eq(user.id));
@@ -129,6 +137,7 @@ pub async fn index(
             articles,
             categories,
             authors,
+            sources,
             pendingCount => pending_count,
             filters => serde_json::json!({
                 "status": filters.status.unwrap_or_else(|| "all".to_string()),
@@ -136,9 +145,82 @@ pub async fn index(
                 "q": q,
                 "author_id": author_id,
                 "placement": filters.placement,
+                "source_id": filters.source_id,
+                "generation": filters.generation,
+                "from": filters.from,
+                "to": filters.to,
+                "sort": filters.sort,
             }),
         },
     ))
+}
+
+pub(crate) fn filtered_articles(filters: &ArticleFilters, user: &User) -> Builder<Article> {
+    let mut query = Article::query();
+    let author_id = if user.can_publish() {
+        filters.author_id
+    } else {
+        Some(user.id)
+    };
+    if let Some(id) = author_id {
+        query = query.filter(Article::author_id.eq(id));
+    }
+    if let Some(status) = filters.status.as_deref().and_then(parse_status) {
+        query = query.filter(Article::status.eq(status));
+    }
+    if let Some(id) = filters.category_id {
+        query = query.filter(Article::category_id.eq(id));
+    }
+    if let Some(id) = filters.source_id {
+        query = query.filter(Article::source_id.eq(id));
+    }
+    match filters.placement.as_deref() {
+        Some("breaking") => query = query.filter(Article::is_breaking.eq(true)),
+        Some("featured") => query = query.filter(Article::is_featured.eq(true)),
+        _ => {}
+    }
+    match filters.generation.as_deref() {
+        Some("ai") => query = query.filter(Article::is_ai_assisted.eq(true)),
+        Some("manual") => query = query.filter(Article::is_ai_assisted.eq(false)),
+        Some("queued") => query = query.filter(Article::draft_generation_status.eq("queued")),
+        Some("failed") => query = query.filter(Article::draft_generation_status.eq("failed")),
+        _ => {}
+    }
+    if let Some(date) = filters
+        .from
+        .as_deref()
+        .and_then(|date| parse_scheduled_at(Some(&format!("{date}T00:00:00"))))
+    {
+        query = query.filter(Article::created_at.ge(date));
+    }
+    if let Some(date) = filters
+        .to
+        .as_deref()
+        .and_then(|date| parse_scheduled_at(Some(&format!("{date}T23:59:59.999999999"))))
+    {
+        query = query.filter(Article::created_at.le(date));
+    }
+    let q = filters.q.as_deref().unwrap_or_default().trim();
+    if !q.is_empty() {
+        query = query.filter(Article::title.contains(q) | Article::summary.contains(q) | Article::tags.contains(q));
+    }
+    query
+}
+
+async fn active_providers(user: &User) -> laravel::Result<Vec<serde_json::Value>> {
+    let providers = if user.can_publish() {
+        LlmProvider::query()
+            .filter(LlmProvider::is_active.eq(true))
+            .get()
+            .await?
+            .into_iter()
+            .map(|provider| serde_json::json!({"id": provider.id, "name": provider.name}))
+            .collect()
+    } else {
+        Vec::<serde_json::Value>::new()
+    };
+
+    Ok(providers)
 }
 
 pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
@@ -159,6 +241,7 @@ pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result
         .get()
         .await?;
 
+    let providers = active_providers(&user).await?;
     Ok(inertia::render(
         "Cp/Articles/Form",
         props! {
@@ -167,6 +250,7 @@ pub async fn create(Authenticated(user): Authenticated<User>) -> laravel::Result
             mediaAssets => media_assets,
             article => Option::<Article>::None,
             dispatches => Vec::<SocialDispatch>::new(),
+            providers,
         },
     ))
 }
@@ -211,7 +295,7 @@ pub async fn store(
         scheduled_at: scheduled_ts,
         is_breaking: input.is_breaking,
         is_featured: input.is_featured,
-        is_ai_assisted: false,
+        is_ai_assisted: user.can_publish() && input.is_ai_assisted,
         publish_web: input.publish_web,
         publish_telegram: input.publish_telegram,
         publish_facebook: input.publish_facebook,
@@ -258,6 +342,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, mut article: Article
         .get()
         .await?;
 
+    let providers = active_providers(&user).await?;
     Ok(inertia::render(
         "Cp/Articles/Form",
         props! {
@@ -266,6 +351,7 @@ pub async fn edit(Authenticated(user): Authenticated<User>, mut article: Article
             mediaAssets => media_assets,
             article => Some(article),
             dispatches,
+            providers,
         },
     ))
 }
@@ -293,8 +379,12 @@ pub async fn update(
     } else {
         target_status
     };
+    let is_ai_assisted = article.is_ai_assisted || (user.can_publish() && input.is_ai_assisted);
 
     update!(article {
+        is_ai_assisted,
+        draft_generation_status: None::<String>,
+        draft_generation_error: None::<String>,
         category_id: input.category_id,
         author_id: input.author_id.or(article.author_id),
         title: input.title,
@@ -351,6 +441,16 @@ async fn staff(user: &User) -> laravel::Result<Vec<User>> {
 
 impl SaveArticleInput {
     fn prepare(&mut self, user: &User) -> laravel::Result<Option<Timestamp>> {
+        if let Some(tags) = self.tags.take() {
+            let mut seen = std::collections::HashSet::new();
+            let clean = tags
+                .split([',', '،', '，'])
+                .map(|tag| tag.trim().trim_start_matches('#').trim())
+                .filter(|tag| !tag.is_empty() && seen.insert(tag.to_lowercase()))
+                .collect::<Vec<_>>()
+                .join(", ");
+            self.tags = (!clean.is_empty()).then_some(clean);
+        }
         self.body = sanitize_article_html(&self.body);
         if self.body.trim() == "<p></p>" || self.body.trim().is_empty() {
             invalid!(body => "Enter the article body.");

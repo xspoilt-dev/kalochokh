@@ -2,8 +2,9 @@ import { Link, router } from '@inertiajs/react';
 import { ArrowRight, CalendarClock, Eye, FilePen, ClipboardList, Newspaper, Check } from 'lucide-react';
 import { CpLayout, NewStory, statuses, useStaff } from '../../layouts/CpLayout';
 import { articleUrl } from '../../components/ArticleCard';
+import { useDialogs } from '../../components/Dialogs';
 import { relativeTime, dhakaTime } from '../../lib/newsroom';
-import type { Article, SocialDispatch } from '../../types/news';
+import type { Article } from '../../types/news';
 
 interface Stats {
     pendingCount: number;
@@ -11,13 +12,11 @@ interface Stats {
     publishedCount: number;
     scheduledCount: number;
     totalViews: number;
-    activeSourcesCount: number;
-    categoriesCount: number;
-    dispatchesSent: number;
 }
 
 function StoryRows({ articles, review = false }: { articles: Article[]; review?: boolean }) {
     const { editor } = useStaff();
+    const dialogs = useDialogs();
     if (!articles.length) return <p className="py-4 text-sm text-neutral-500">No articles yet.</p>;
     return articles.map((a) => (
         <div className="desk-row" key={a.id}>
@@ -37,8 +36,14 @@ function StoryRows({ articles, review = false }: { articles: Article[]; review?:
             {review ? (
                 <button
                     className="cp-btn"
-                    onClick={() => {
-                        if (window.confirm('Publish this article and share it on the selected channels?'))
+                    onClick={async () => {
+                        if (
+                            await dialogs.confirm({
+                                title: 'Publish article?',
+                                description: 'This article will be shared on its selected channels.',
+                                confirmLabel: 'Publish',
+                            })
+                        )
                             router.post('/cp/articles/' + a.id + '/publish', {}, { preserveScroll: true });
                     }}
                 >
@@ -54,18 +59,14 @@ function StoryRows({ articles, review = false }: { articles: Article[]; review?:
 
 export default function Dashboard({
     stats,
-    integrations = {},
     reviewQueue = [],
     recentArticles,
-    recentDispatches = [],
     scheduled = [],
     topStories = [],
 }: {
     stats?: Stats;
-    integrations?: Record<string, boolean>;
     reviewQueue?: Article[];
     recentArticles: Article[];
-    recentDispatches?: (SocialDispatch & { article?: Article | null })[];
     scheduled?: Article[];
     topStories?: Article[];
 }) {
@@ -85,7 +86,7 @@ export default function Dashboard({
         ['Published', stats.publishedCount, 'published', Newspaper],
     ] as const;
     return (
-        <CpLayout title="Newsroom" actions={<NewStory />} pendingCount={stats.pendingCount}>
+        <CpLayout title="Newsroom" actions={<NewStory />}>
             <div className="panel mb-6 grid grid-cols-2 gap-y-5 sm:grid-cols-4">
                 {cards.map(([label, count, status, Icon]) => (
                     <Link
@@ -119,22 +120,6 @@ export default function Dashboard({
                         </h2>
                         <StoryRows articles={recentArticles} />
                     </section>
-                    <section className="panel">
-                        <h2>Social posts · {stats.dispatchesSent} sent</h2>
-                        {recentDispatches.map((d) => (
-                            <Link className="desk-row" key={d.id} href={'/cp/articles/' + d.article_id + '/edit'}>
-                                <span className="flex-1">
-                                    <small>
-                                        {d.platform} · {relativeTime(d.created_at)}
-                                    </small>
-                                    {d.article?.title}
-                                    {d.error_message && <small>{d.error_message}</small>}
-                                </span>
-                                <span className={'state ' + d.status}>{d.status}</span>
-                            </Link>
-                        ))}
-                        {!recentDispatches.length && <p className="text-sm text-neutral-500">No social posts yet.</p>}
-                    </section>
                 </div>
                 <div className="grid min-w-0 gap-6">
                     <section className="panel">
@@ -160,10 +145,6 @@ export default function Dashboard({
                         ) : (
                             <p className="text-sm text-neutral-500">No articles scheduled.</p>
                         )}
-                        <Link className="cp-btn mt-4" href="/cp/front-page">
-                            <Newspaper size={16} />
-                            Homepage editor
-                        </Link>
                     </section>
                     <section className="panel">
                         <h2>Most read</h2>
@@ -192,20 +173,6 @@ export default function Dashboard({
                                     {a.views_count.toLocaleString('en-US')}
                                 </div>
                             </Link>
-                        ))}
-                    </section>
-                    <section className="panel">
-                        <h2>Integrations</h2>
-                        <p className="mb-4 text-sm">
-                            Active feeds · {stats.activeSourcesCount} · Categories · {stats.categoriesCount}
-                        </p>
-                        {Object.entries(integrations).map(([name, on]) => (
-                            <div className="flex justify-between py-1.5 text-sm capitalize" key={name}>
-                                {name}
-                                <span className={on ? 'text-emerald-700' : 'text-neutral-500'}>
-                                    {on ? 'Configured' : 'Not set up'}
-                                </span>
-                            </div>
                         ))}
                     </section>
                 </div>

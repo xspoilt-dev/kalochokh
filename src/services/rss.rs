@@ -82,37 +82,107 @@ pub fn is_web_url(url: &str) -> bool {
 }
 
 pub async fn fetch_api_entries(url: &str, limit: usize) -> laravel::Result<Vec<FeedEntry>> {
-    #[derive(serde::Deserialize)]
-    struct Entry {
-        title: String,
-        link: String,
+    let endpoint = api_endpoint(url)?;
+    let paginate = endpoint.host_str() == Some("news-api-v2.vercel.app")
+        && endpoint.path() == "/api/news"
+        && !endpoint.query_pairs().any(|(key, _)| key == "limit" || key == "offset");
+    let mut entries = Vec::new();
+    let mut offset = 0;
+    let mut seen = std::collections::HashSet::new();
+    loop {
+        if paginate {
+            let mut page = endpoint.clone();
+            page.query_pairs_mut()
+                .append_pair("limit", "500")
+                .append_pair("offset", &offset.to_string());
+            let (items, total) = fetch_api_page(page.as_str()).await?;
+            let received = items.len();
+            for item in items {
+                if is_web_url(&item.link) && !item.title.trim().is_empty() && seen.insert(item.link.clone()) {
+                    entries.push(item.into_feed());
+                }
+            }
+            offset += received;
+            if entries.len() >= limit || received == 0 || total.is_none_or(|total| offset >= total) {
+                break;
+            }
+        } else {
+            let (items, _) = fetch_api_page(endpoint.as_str()).await?;
+            entries.extend(
+                items
+                    .into_iter()
+                    .filter(|item| is_web_url(&item.link) && !item.title.trim().is_empty())
+                    .map(ApiEntry::into_feed),
+            );
+            break;
+        }
     }
-    #[derive(serde::Deserialize)]
-    #[serde(untagged)]
-    enum Response {
-        List(Vec<Entry>),
-        Wrapped { items: Vec<Entry> },
-        Data { data: Vec<Entry> },
+    entries.truncate(limit);
+    Ok(entries)
+}
+
+#[derive(serde::Deserialize)]
+struct ApiEntry {
+    title: String,
+    link: String,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default, rename = "imageUrl")]
+    image_url: Option<String>,
+}
+
+impl ApiEntry {
+    fn into_feed(self) -> FeedEntry {
+        FeedEntry {
+            title: self.title,
+            link: self.link,
+            summary: self.description.unwrap_or_default(),
+            image_url: self.image_url,
+        }
     }
-    let response = client::get(url).header("user-agent", "KalochokhNewsBot/1.0").await?;
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum ApiResponse {
+    List(Vec<ApiEntry>),
+    Items { items: Vec<ApiEntry> },
+    Data { data: Vec<ApiEntry>, total: Option<usize> },
+    Sections { data: Vec<ApiSection> },
+}
+
+#[derive(serde::Deserialize)]
+struct ApiSection {
+    articles: Vec<ApiEntry>,
+}
+
+async fn fetch_api_page(url: &str) -> laravel::Result<(Vec<ApiEntry>, Option<usize>)> {
+    let response = client::get(url)
+        .header("user-agent", "KalochokhNewsBot/1.0")
+        .header("accept", "application/json")
+        .await?;
     if !response.successful() {
-        return Err(std::io::Error::other(format!("Feed responded with HTTP {}", response.status())).into());
+        return Err(std::io::Error::other(format!("API responded with HTTP {}", response.status())).into());
     }
-    let items = match response.json::<Response>()? {
-        Response::List(items) | Response::Wrapped { items } => items,
-        Response::Data { data } => data,
-    };
-    Ok(items
-        .into_iter()
-        .filter(|item| !item.title.trim().is_empty() && is_web_url(&item.link))
-        .take(limit)
-        .map(|item| FeedEntry {
-            title: item.title,
-            link: item.link,
-            summary: String::new(),
-            image_url: None,
-        })
-        .collect())
+    let body: serde_json::Value = response
+        .json()
+        .map_err(|_| std::io::Error::other("API returned non-JSON content. Enter the JSON endpoint URL."))?;
+    if body.get("success").and_then(|value| value.as_bool()) == Some(false) {
+        return Err(std::io::Error::other("API reported a failure. Check the source endpoint.").into());
+    }
+    match serde_json::from_value::<ApiResponse>(body)? {
+        ApiResponse::List(items) | ApiResponse::Items { items } => Ok((items, None)),
+        ApiResponse::Data { data, total } => Ok((data, total)),
+        ApiResponse::Sections { data } => Ok((data.into_iter().flat_map(|section| section.articles).collect(), None)),
+    }
+}
+
+fn api_endpoint(url: &str) -> laravel::Result<url::Url> {
+    let mut endpoint = url::Url::parse(url)?;
+    if endpoint.scheme() == "https" && endpoint.host_str() == Some("news-api-v2.vercel.app") && endpoint.path() == "/" {
+        endpoint.set_path("/api/news");
+    }
+    Ok(endpoint)
 }
 
 pub fn parse_feed_xml(xml: &str, limit: usize) -> Vec<FeedEntry> {

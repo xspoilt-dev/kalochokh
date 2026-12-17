@@ -17,10 +17,12 @@ import type { Article } from '../../types/news';
 
 export default function ArticleShow({
     article,
+    canonicalUrl,
     relatedArticles,
     isPreview,
 }: {
     article: Article;
+    canonicalUrl: string;
     relatedArticles: Article[];
     isPreview: boolean;
 }) {
@@ -66,7 +68,7 @@ export default function ArticleShow({
             return;
         }
         try {
-            await navigator.clipboard.writeText(window.location.href);
+            await navigator.clipboard.writeText(canonicalUrl);
             setCopied(true);
             setTimeout(() => setCopied(false), 2000);
         } catch {
@@ -74,7 +76,7 @@ export default function ArticleShow({
         }
     };
 
-    const shareUrl = typeof window !== 'undefined' ? encodeURIComponent(window.location.href) : '';
+    const shareUrl = encodeURIComponent(canonicalUrl);
     const shareTitle = encodeURIComponent(article.title);
 
     return (

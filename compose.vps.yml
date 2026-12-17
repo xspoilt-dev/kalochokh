@@ -1,0 +1,102 @@
+name: kalochokh-vps
+x-runtime: &runtime
+    image: ${APP_IMAGE:?Missing release image}
+    pull_policy: never
+    init: true
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    environment:
+        APP_NAME: Kalochokh
+        APP_BASE_PATH: /app
+        APP_ENV: production
+        APP_DEBUG: 'false'
+        APP_URL: https://${DOMAIN:?Set DOMAIN}
+        APP_KEY: ${APP_KEY:?Set APP_KEY}
+        INERTIA_SSR: 'true'
+        SESSION_DRIVER: database
+        SESSION_ENCRYPT: 'true'
+        SESSION_SECURE_COOKIE: 'true'
+        CACHE_STORE: database
+        QUEUE_CONNECTION: database
+        DB_CONNECTION: postgres
+        DATABASE_URL: postgres://kalochokh:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}@postgres:5432/kalochokh
+        DB_MAX_CONNECTIONS: 10
+        LOG_CHANNEL: stderr
+        TZ: Asia/Dhaka
+        TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+        TELEGRAM_CHANNEL_ID: ${TELEGRAM_CHANNEL_ID:-}
+        META_PAGE_ID: ${META_PAGE_ID:-}
+        META_PAGE_ACCESS_TOKEN: ${META_PAGE_ACCESS_TOKEN:-}
+        INSTAGRAM_ACCOUNT_ID: ${INSTAGRAM_ACCOUNT_ID:-}
+        X_ACCESS_TOKEN: ${X_ACCESS_TOKEN:-}
+    depends_on:
+        postgres:
+            condition: service_healthy
+    volumes:
+        - media:/app/storage/app
+    networks: [backend]
+
+services:
+    postgres:
+        image: postgres:18
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: kalochokh
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+            APP_DB_USER: kalochokh
+            APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+        volumes:
+            - postgres_data:/var/lib/postgresql
+            - ./database/postgres/init.sql:/docker-entrypoint-initdb.d/01-app-role.sql:ro
+        networks: [backend]
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'kalochokh']
+            interval: 5s
+            timeout: 4s
+            retries: 20
+    web:
+        <<: *runtime
+        networks: [backend, traefik-public]
+        expose: ['8000']
+        labels:
+            traefik.enable: 'true'
+            traefik.docker.network: traefik-public
+            traefik.http.routers.kalochokh.rule: 'Host(`${DOMAIN}`)'
+            traefik.http.routers.kalochokh.entrypoints: websecure
+            traefik.http.routers.kalochokh.tls: 'true'
+            traefik.http.routers.kalochokh.tls.certresolver: le
+            traefik.http.routers.kalochokh-news.rule: 'Host(`${SECONDARY_DOMAIN}`)'
+            traefik.http.routers.kalochokh-news.entrypoints: websecure
+            traefik.http.routers.kalochokh-news.tls: 'true'
+            traefik.http.routers.kalochokh-news.tls.certresolver: le
+            traefik.http.routers.kalochokh-news.middlewares: kalochokh-news-redirect
+            traefik.http.middlewares.kalochokh-news-redirect.redirectregex.regex: '^https?://[^/]+(.*)'
+            traefik.http.middlewares.kalochokh-news-redirect.redirectregex.replacement: 'https://${DOMAIN}$${1}'
+            traefik.http.middlewares.kalochokh-news-redirect.redirectregex.permanent: 'true'
+            traefik.http.services.kalochokh.loadbalancer.server.port: '8000'
+        healthcheck:
+            test:
+                [
+                    'CMD-SHELL',
+                    'curl -fsS http://127.0.0.1:8000/up >/dev/null && curl -fsS http://127.0.0.1:13714/health >/dev/null',
+                ]
+            interval: 10s
+            timeout: 5s
+            retries: 6
+    worker:
+        <<: *runtime
+        command: ['kalochokh', 'queue:work', '--no-interaction']
+        stop_grace_period: 90s
+    scheduler:
+        <<: *runtime
+        command: ['runtime', 'scheduler']
+
+volumes:
+    postgres_data:
+    media:
+
+networks:
+    backend:
+    traefik-public:
+        external: true

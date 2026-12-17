@@ -1,7 +1,9 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
+import { DialogProvider } from './components/Dialogs';
 
 void createInertiaApp({
+    withApp: (app) => <DialogProvider>{app}</DialogProvider>,
     serverHead: true,
     progress: {
         color: '#F53003',

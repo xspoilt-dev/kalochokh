@@ -92,6 +92,16 @@ pub async fn database() -> laravel::Result<()> {
     })
     .await?;
 
+    let _bbc_source = create!(NewsSource {
+        name: "BBC Bangla",
+        feed_url: "https://news-api-v2.vercel.app/api/news",
+        source_type: SourceType::Api,
+        default_category_id: Some(national_id),
+        automation_mode: AutomationMode::ReviewRequired,
+        is_active: true,
+    })
+    .await?;
+
     let now = laravel::now();
 
     let articles = [

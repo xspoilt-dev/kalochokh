@@ -429,7 +429,7 @@ button:disabled {
 }
 .desk-nav {
     background: var(--surface);
-    padding: 0 16px 22px;
+    padding: 0 14px 16px;
     border-right: 1px solid var(--edge);
     position: sticky;
     top: 0;
@@ -441,12 +441,11 @@ button:disabled {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 11px 14px;
-    margin-bottom: 3px;
+    padding: 8px 12px;
     color: var(--muted);
     border-radius: 6px;
     font-weight: 550;
-    font-size: 15px;
+    font-size: 14px;
 }
 .desk-nav nav a:hover,
 .desk .desk-row:hover {
@@ -459,6 +458,34 @@ button:disabled {
 .dark .desk-nav nav a[aria-current] {
     background: #451a23;
     color: #ffb8bf;
+}
+.desk-group {
+    margin-top: 12px;
+}
+.desk-group summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+.desk-group summary::-webkit-details-marker {
+    display: none;
+}
+.desk-group:not([open]) summary svg {
+    transform: rotate(-90deg);
+}
+.desk-group summary:hover {
+    color: inherit;
+}
+.desk-nav nav a[aria-current] {
+    font-weight: 700;
+    box-shadow: inset 3px 0 #d51c2c;
 }
 .desk :is(.rounded-2xl, .rounded-xl) {
     border-radius: 8px;
@@ -594,7 +621,15 @@ button:disabled {
     }
     .desk-nav nav {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        column-gap: 20px;
+        align-items: start;
+    }
+    .desk-nav nav > a {
+        grid-column: 1/-1;
+    }
+    .desk-group summary {
+        padding: 9px 6px;
     }
     .desk-nav nav a {
         padding: 10px 6px;
@@ -646,8 +681,11 @@ button:disabled {
     }
 }
 @media (max-height: 750px) and (min-width: 1024px) {
+    .desk-group {
+        margin-top: 6px;
+    }
     .desk-nav nav a {
-        padding-block: 9px;
+        padding-block: 6px;
     }
     .desk-nav > div:first-child {
         padding-block: 15px;

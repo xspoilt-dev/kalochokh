@@ -16,10 +16,23 @@ export default function Settings({ settings }: { settings: Record<string, string
     return (
         <CpLayout title="Site settings">
             <Form action="/cp/settings" method="put" className="mx-auto max-w-3xl space-y-6">
-                {({ processing }) => (
+                {({ processing, errors }) => (
                     <>
-                        <section className="rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-[#14161D]">
-                            <h2 className="mb-4 font-display text-lg font-bold">Site identity</h2>
+                        {Object.keys(errors).length > 0 && (
+                            <p role="alert" className="text-red-600">
+                                {Object.values(errors).join(' ')}
+                            </p>
+                        )}
+                        <details
+                            open
+                            className="panel"
+                            onInvalidCapture={(event) => {
+                                event.currentTarget.open = true;
+                            }}
+                        >
+                            <summary className="cursor-pointer mb-4 font-display text-lg font-bold">
+                                Site identity
+                            </summary>
                             <div className="space-y-4">
                                 <div className="grid gap-4 sm:grid-cols-2">
                                     <div>
@@ -83,10 +96,17 @@ export default function Settings({ settings }: { settings: Record<string, string
                                     <span>Show the breaking news bar</span>
                                 </label>
                             </div>
-                        </section>
+                        </details>
 
-                        <section className="rounded-2xl border border-neutral-200 bg-white p-6 dark:border-neutral-800 dark:bg-[#14161D]">
-                            <h2 className="mb-1 font-display text-lg font-bold">Social profiles</h2>
+                        <details
+                            className="panel"
+                            onInvalidCapture={(event) => {
+                                event.currentTarget.open = true;
+                            }}
+                        >
+                            <summary className="cursor-pointer mb-1 font-display text-lg font-bold">
+                                Social profiles
+                            </summary>
                             <p className="mb-4 text-xs text-neutral-500">
                                 These links appear in the website header and footer.
                             </p>
@@ -139,10 +159,15 @@ export default function Settings({ settings }: { settings: Record<string, string
                                     className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-900"
                                 />
                             </div>
-                        </section>
+                        </details>
 
-                        <section className="rounded-xl border border-neutral-200 bg-white p-6 dark:bg-neutral-900">
-                            <h2 className="mb-2 text-lg font-bold">Footer links</h2>
+                        <details
+                            className="panel"
+                            onInvalidCapture={(event) => {
+                                event.currentTarget.open = true;
+                            }}
+                        >
+                            <summary className="cursor-pointer mb-2 text-lg font-bold">Footer links</summary>
                             <p className="mb-4 text-sm text-neutral-500">
                                 Add links to your contact, privacy and editorial policy pages. Use HTTPS URLs or local
                                 paths.
@@ -192,7 +217,56 @@ export default function Settings({ settings }: { settings: Record<string, string
                             >
                                 Add link
                             </button>
-                        </section>
+                        </details>
+                        <details className="panel">
+                            <summary className="cursor-pointer font-bold text-lg">Search and indexing</summary>
+                            <div className="mt-4 grid gap-4 text-sm">
+                                <label>
+                                    Homepage title
+                                    <input
+                                        className="cp-input mt-1 w-full"
+                                        name="homepage_title"
+                                        maxLength={150}
+                                        defaultValue={settings.homepage_title ?? ''}
+                                        placeholder="Defaults to site name and tagline"
+                                    />
+                                </label>
+                                <label>
+                                    Homepage description
+                                    <textarea
+                                        className="cp-input mt-1 w-full"
+                                        name="homepage_description"
+                                        maxLength={350}
+                                        rows={3}
+                                        defaultValue={settings.homepage_description ?? ''}
+                                        placeholder="Describe the topics and regions you cover"
+                                    />
+                                </label>
+                                <div className="flex flex-wrap gap-4 font-semibold underline">
+                                    <a target="_blank" rel="noreferrer" href="/sitemap.xml">
+                                        Site map
+                                    </a>
+                                    <a target="_blank" rel="noreferrer" href="/news-sitemap.xml">
+                                        News sitemap
+                                    </a>
+                                    <a target="_blank" rel="noreferrer" href="/robots.txt">
+                                        Robots file
+                                    </a>
+                                </div>
+                                <p>
+                                    After deployment, verify the public domain in{' '}
+                                    <a
+                                        className="underline"
+                                        href="https://search.google.com/search-console"
+                                        target="_blank"
+                                        rel="noreferrer"
+                                    >
+                                        Google Search Console
+                                    </a>{' '}
+                                    and submit both sitemaps. News covers the latest 48 hours.
+                                </p>
+                            </div>
+                        </details>
                         <div className="flex justify-end">
                             <button
                                 type="submit"

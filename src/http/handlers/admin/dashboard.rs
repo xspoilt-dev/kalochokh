@@ -2,10 +2,7 @@ use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::config::services::Automation;
-use crate::models::{
-    Article, ArticlePolicy, ArticleStatus, Category, DispatchStatus, NewsSource, SocialDispatch, User,
-};
+use crate::models::{Article, ArticlePolicy, ArticleStatus, User};
 
 #[laravel::auth::page(home)]
 pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
@@ -57,16 +54,6 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
         .filter(Article::status.eq(ArticleStatus::Draft))
         .count()
         .await?;
-    let active_sources_count = NewsSource::query()
-        .filter(NewsSource::is_active.eq(true))
-        .count()
-        .await?;
-    let categories_count = Category::query().filter(Category::is_active.eq(true)).count().await?;
-    let dispatches_sent = SocialDispatch::query()
-        .filter(SocialDispatch::status.eq(DispatchStatus::Sent))
-        .count()
-        .await?;
-
     let total_views: i64 = Article::query()
         .sum(Article::views_count)
         .await
@@ -91,18 +78,6 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
         .get()
         .await?;
 
-    let recent_dispatches = SocialDispatch::query()
-        .with(SocialDispatch::article)
-        .order_by(SocialDispatch::created_at.desc())
-        .order_by(SocialDispatch::id.desc())
-        .limit(10)
-        .get()
-        .await?;
-
-    let config = laravel::config();
-    let cfg = config.section::<Automation>();
-    let has_key = |v: &Option<String>| v.as_deref().is_some_and(|s| !s.trim().is_empty());
-
     Ok(inertia::render(
         "Cp/Dashboard",
         props! {
@@ -111,23 +86,12 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
                 "publishedCount": published_count,
                 "scheduledCount": scheduled_count,
                 "draftCount": draft_count,
-                "activeSourcesCount": active_sources_count,
-                "categoriesCount": categories_count,
-                "dispatchesSent": dispatches_sent,
                 "totalViews": total_views,
-            }),
-            integrations => serde_json::json!({
-                "ai": has_key(&cfg.openai_api_key) || has_key(&cfg.gemini_api_key),
-                "telegram": has_key(&cfg.telegram_bot_token) && has_key(&cfg.telegram_channel_id),
-                "facebook": has_key(&cfg.meta_page_id) && has_key(&cfg.meta_page_access_token),
-                "instagram": has_key(&cfg.instagram_account_id) && has_key(&cfg.meta_page_access_token),
-                "x": has_key(&cfg.x_access_token),
             }),
             scheduled,
             topStories => top_stories,
             reviewQueue => review_queue,
             recentArticles => recent_articles,
-            recentDispatches => recent_dispatches,
         },
     ))
 }

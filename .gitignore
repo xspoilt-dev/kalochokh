@@ -24,3 +24,5 @@ Thumbs.db
 /storage/logs/
 .env.*
 !.env.example
+!.env.production.example
+!.env.postgres.example

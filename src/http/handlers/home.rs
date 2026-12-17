@@ -4,11 +4,29 @@ use laravel::inertia::{self, Page, props};
 use crate::models::{Article, ArticleStatus, Category, SiteSetting};
 
 pub async fn show() -> laravel::Result<Page> {
+    let settings = SiteSetting::all_map().await;
+    let name = &settings["portal_name"];
+    let fallback = format!("{name} — {}", settings["portal_tagline"]);
+    let title = settings
+        .get("homepage_title")
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&fallback);
+    let description = settings
+        .get("homepage_description")
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("বাংলাদেশের অনলাইন বাংলা সংবাদ পোর্টাল। জাতীয়, রাজনীতি, অর্থনীতি, বিশ্ব, খেলা, প্রযুক্তি ও বিনোদনের সর্বশেষ খবর।");
     head::merge(
         Head::new()
-            .exact_title("কালোচোখ (Kalochokh) — সত্যের পাশে, সবসময়")
-            .description("বাংলাদেশের নির্ভরযোগ্য অনলাইন বাংলা সংবাদ পোর্টাল। জাতীয়, রাজনীতি, অর্থনীতি, বিশ্ব, খেলা, প্রযুক্তি ও বিনোদনের সর্বশেষ খবর।")
-            .og_type(OgType::Website),
+            .exact_title(title)
+            .description(description)
+            .og_type(OgType::Website)
+            .schema(
+                laravel::head::schema::Thing::new("WebSite")
+                    .set("name", name)
+                    .set("url", laravel::config().app.url.to_string())
+                    .set("inLanguage", "bn"),
+            ),
     );
 
     let published_filter = Article::status.eq(ArticleStatus::Published) & Article::publish_web.eq(true);

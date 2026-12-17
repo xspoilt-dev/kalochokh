@@ -1,9 +1,17 @@
+pub mod article_assistant;
 pub mod article_bulk_actions;
 pub mod article_dispatches;
+pub mod article_drafts;
+pub mod article_selections;
 pub mod articles;
 pub mod categories;
 pub mod dashboard;
+pub mod editorial_briefs;
+pub mod llm_providers;
 pub mod media;
+pub mod news_scrap;
+pub mod photo_cards;
+pub mod provider_connections;
 pub mod published_articles;
 pub mod settings;
 pub mod source_runs;

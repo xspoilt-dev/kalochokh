@@ -2,9 +2,22 @@ import Image from '@tiptap/extension-image';
 import Link from '@tiptap/extension-link';
 import Placeholder from '@tiptap/extension-placeholder';
 import Underline from '@tiptap/extension-underline';
-import { EditorContent, useEditor } from '@tiptap/react';
+import { EditorContent, useEditor, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { useDialogs } from './Dialogs';
+
+function validateUrl(value: string, allowLink = false): string | undefined {
+    const trimmed = value.trim();
+    if (allowLink && (!trimmed || (trimmed.startsWith('/') && !trimmed.startsWith('//')))) return;
+    try {
+        const url = new URL(trimmed);
+        if (url.protocol === 'https:' || url.protocol === 'http:' || (allowLink && url.protocol === 'mailto:')) return;
+    } catch {
+        // Show the validation message below the field.
+    }
+    return 'Enter a valid ' + (allowLink ? 'web, email or relative' : 'HTTP or HTTPS') + ' URL.';
+}
 
 function normalizeInitialHtml(raw: string): string {
     const trimmed = raw.trim();
@@ -35,12 +48,22 @@ function getXsrfToken(): string {
     return match ? decodeURIComponent(match[1]) : '';
 }
 
-export function RichTextEditor({ value, onChange }: { value: string; onChange: (html: string) => void }) {
+export function RichTextEditor({
+    value,
+    onChange,
+    assistant,
+}: {
+    value: string;
+    onChange: (html: string) => void;
+    assistant?: (editor: Editor) => React.ReactNode;
+}) {
+    const dialogs = useDialogs();
     const [sourceMode, setSourceMode] = useState(false);
     const [uploadingInline, setUploadingInline] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const editor = useEditor({
+        immediatelyRender: false,
         extensions: [
             StarterKit.configure({
                 heading: { levels: [2, 3] },
@@ -80,20 +103,27 @@ export function RichTextEditor({ value, onChange }: { value: string; onChange: (
             return;
         }
         const normalized = normalizeInitialHtml(value);
-        if (editor.getHTML() !== normalized && value === '') {
-            editor.commands.setContent('');
+        if (editor.getHTML() !== normalized) {
+            editor.commands.setContent(normalized, { emitUpdate: false });
         }
     }, [editor, value, sourceMode]);
 
     const plainText = stripHtmlForStats(value);
     const wordCount = plainText.split(/\s+/).filter(Boolean).length;
 
-    const addLink = () => {
+    const addLink = async () => {
         if (!editor || typeof window === 'undefined') {
             return;
         }
         const prev = editor.getAttributes('link').href as string | undefined;
-        const url = window.prompt('Enter a link URL:', prev ?? 'https://');
+        const url = await dialogs.prompt({
+            title: 'Edit link',
+            label: 'Link URL',
+            initialValue: prev ?? 'https://',
+            description: 'Leave the URL blank to remove the link.',
+            confirmLabel: 'Apply link',
+            validate: (value) => validateUrl(value, true),
+        });
         if (url === null) {
             return;
         }
@@ -104,11 +134,17 @@ export function RichTextEditor({ value, onChange }: { value: string; onChange: (
         editor.chain().focus().extendMarkRange('link').setLink({ href: url.trim() }).run();
     };
 
-    const insertImageByUrl = () => {
+    const insertImageByUrl = async () => {
         if (!editor || typeof window === 'undefined') {
             return;
         }
-        const url = window.prompt('Enter an image URL (https://...):');
+        const url = await dialogs.prompt({
+            title: 'Insert image',
+            label: 'Image URL',
+            initialValue: 'https://',
+            confirmLabel: 'Insert image',
+            validate: (value) => validateUrl(value),
+        });
         if (url && url.trim()) {
             editor.chain().focus().setImage({ src: url.trim() }).run();
         }
@@ -157,6 +193,7 @@ export function RichTextEditor({ value, onChange }: { value: string; onChange: (
 
     return (
         <div className="overflow-hidden rounded-xl border border-neutral-300 bg-white dark:border-neutral-700 dark:bg-neutral-900">
+            {!sourceMode && editor && assistant?.(editor)}
             {/* Editorial Formatting Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 bg-neutral-50 px-3 py-2 dark:border-neutral-800 dark:bg-neutral-950">
                 <div className="flex flex-wrap items-center gap-1">

@@ -1,6 +1,7 @@
 use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
 use crate::actions::publish_article;
 use crate::models::{Article, ArticlePolicy, ArticleStatus, User};
@@ -21,10 +22,13 @@ pub struct BulkArticleInput {
             "unfeature",
             "breaking",
             "unbreaking",
+            "web",
+            "unweb",
             "review"
         )
     )]
     pub action: String,
+    pub delete_confirmation: Option<String>,
 }
 
 pub async fn store(
@@ -32,6 +36,12 @@ pub async fn store(
     Valid(input): Valid<BulkArticleInput>,
 ) -> laravel::Result<Redirect> {
     user.authorize(ArticlePolicy::publish, ()).await?;
+    if input.ids.len() > 1000 {
+        invalid!(ids => "Select at most 1,000 articles per operation.");
+    }
+    if input.action == "delete" && input.delete_confirmation.as_deref() != Some("DELETE") {
+        invalid!(delete_confirmation => "Type DELETE to permanently delete selected articles.");
+    }
 
     let articles = Article::query().filter(Article::id.is_in(&input.ids)).get().await?;
 
@@ -81,6 +91,12 @@ pub async fn store(
                     "breaking" | "unbreaking" => {
                         update!(article {
                             is_breaking: action == "breaking"
+                        })
+                        .await?
+                    }
+                    "web" | "unweb" => {
+                        update!(article {
+                            publish_web: action == "web"
                         })
                         .await?
                     }

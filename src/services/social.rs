@@ -59,10 +59,16 @@ async fn send_telegram(
     article_url: &str,
 ) -> Result<(Option<String>, Option<String>), (DispatchStatus, String)> {
     let Some(token) = cfg.telegram_bot_token.as_deref().filter(|s| !s.trim().is_empty()) else {
-        return Err((DispatchStatus::Skipped, "TELEGRAM_BOT_TOKEN is not configured.".to_string()));
+        return Err((
+            DispatchStatus::Skipped,
+            "TELEGRAM_BOT_TOKEN is not configured.".to_string(),
+        ));
     };
     let Some(chat_id) = cfg.telegram_channel_id.as_deref().filter(|s| !s.trim().is_empty()) else {
-        return Err((DispatchStatus::Skipped, "TELEGRAM_CHANNEL_ID is not configured.".to_string()));
+        return Err((
+            DispatchStatus::Skipped,
+            "TELEGRAM_CHANNEL_ID is not configured.".to_string(),
+        ));
     };
 
     let endpoint = format!("https://api.telegram.org/bot{token}/sendMessage");
@@ -170,7 +176,10 @@ async fn send_instagram(
 
     let container_json: serde_json::Value = container.json().unwrap_or_default();
     let Some(creation_id) = container_json["id"].as_str() else {
-        return Err((DispatchStatus::Failed, "Instagram did not return a creation ID.".to_string()));
+        return Err((
+            DispatchStatus::Failed,
+            "Instagram did not return a creation ID.".to_string(),
+        ));
     };
 
     let publish_url = format!("https://graph.facebook.com/v21.0/{ig_id}/media_publish");

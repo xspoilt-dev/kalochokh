@@ -1,9 +1,12 @@
-import { Form, Link, router } from '@inertiajs/react';
+import { Form, Link, router, usePage } from '@inertiajs/react';
 import { type ChangeEvent, useState } from 'react';
 
-import { CpLayout, useStaff } from '../../layouts/CpLayout';
+import { CpLayout, useStaff, isImageCleaner } from '../../layouts/CpLayout';
+import { useDialogs } from '../../components/Dialogs';
 import { relativeTime } from '../../lib/newsroom';
 import type { MediaAsset, Paginated } from '../../types/news';
+
+import { ImageCleaner } from '../../components/ImageCleaner';
 
 function getXsrfToken(): string {
     if (typeof document === 'undefined') {
@@ -14,6 +17,11 @@ function getXsrfToken(): string {
 }
 
 export default function Media({ assets, q }: { assets: Paginated<MediaAsset>; q: string }) {
+    if (isImageCleaner(usePage().url)) return <ImageCleaner assets={assets.data} />;
+    return <MediaLibrary assets={assets} q={q} />;
+}
+function MediaLibrary({ assets, q }: { assets: Paginated<MediaAsset>; q: string }) {
+    const dialogs = useDialogs();
     const { user, editor } = useStaff();
     const [uploading, setUploading] = useState(false);
     const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -57,8 +65,15 @@ export default function Media({ assets, q }: { assets: Paginated<MediaAsset>; q:
         }
     };
 
-    const removeAsset = (asset: MediaAsset) => {
-        if (typeof window !== 'undefined' && !window.confirm(`Remove “${asset.filename}” from the media library?`)) {
+    const removeAsset = async (asset: MediaAsset) => {
+        if (
+            !(await dialogs.confirm({
+                title: 'Remove media?',
+                description: `Remove “${asset.filename}” from the media library?`,
+                tone: 'danger',
+                confirmLabel: 'Remove media',
+            }))
+        ) {
             return;
         }
         router.delete(`/cp/media/${asset.id}`, { preserveScroll: true });
@@ -122,32 +137,37 @@ export default function Media({ assets, q }: { assets: Paginated<MediaAsset>; q:
                                     {relativeTime(asset.created_at)}
                                 </p>
                                 {editor || user?.id === asset.uploaded_by ? (
-                                    <Form
-                                        action={'/cp/media/' + asset.id}
-                                        method="put"
-                                        options={{ preserveScroll: true }}
-                                        className="mt-3"
-                                    >
-                                        {({ processing, errors }) => (
-                                            <>
-                                                <textarea
-                                                    name="caption"
-                                                    aria-label="Caption"
-                                                    defaultValue={asset.caption ?? ''}
-                                                    placeholder="Image caption"
-                                                    className="cp-input w-full"
-                                                    maxLength={255}
-                                                />
-                                                <button
-                                                    disabled={processing}
-                                                    className="py-2 text-sm font-medium underline"
-                                                >
-                                                    Save caption
-                                                </button>
-                                                {errors.caption}
-                                            </>
-                                        )}
-                                    </Form>
+                                    <details className="mt-2">
+                                        <summary className="cursor-pointer font-medium">
+                                            {asset.caption ? 'Edit caption' : 'Add caption'}
+                                        </summary>
+                                        <Form
+                                            action={'/cp/media/' + asset.id}
+                                            method="put"
+                                            options={{ preserveScroll: true }}
+                                            className="mt-3"
+                                        >
+                                            {({ processing, errors }) => (
+                                                <>
+                                                    <textarea
+                                                        name="caption"
+                                                        aria-label="Caption"
+                                                        defaultValue={asset.caption ?? ''}
+                                                        placeholder="Image caption"
+                                                        className="cp-input w-full"
+                                                        maxLength={255}
+                                                    />
+                                                    <button
+                                                        disabled={processing}
+                                                        className="py-2 text-sm font-medium underline"
+                                                    >
+                                                        Save caption
+                                                    </button>
+                                                    {errors.caption}
+                                                </>
+                                            )}
+                                        </Form>
+                                    </details>
                                 ) : (
                                     <p>{asset.caption}</p>
                                 )}
@@ -168,6 +188,12 @@ export default function Media({ assets, q }: { assets: Paginated<MediaAsset>; q:
                                         Delete
                                     </button>
                                 </div>
+                                <Link
+                                    className="mt-3 block text-sm font-semibold text-brand-red underline"
+                                    href={'/cp/photo-cards?media_id=' + asset.id}
+                                >
+                                    Create photo card
+                                </Link>
                             </div>
                         </div>
                     ))}

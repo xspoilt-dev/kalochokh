@@ -40,6 +40,8 @@ export interface Article {
     is_breaking: boolean;
     is_featured: boolean;
     is_ai_assisted: boolean;
+    draft_generation_status?: string | null;
+    draft_generation_error?: string | null;
     publish_web: boolean;
     publish_telegram: boolean;
     publish_facebook: boolean;

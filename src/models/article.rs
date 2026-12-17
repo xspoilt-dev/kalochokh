@@ -43,6 +43,8 @@ pub struct Article {
     pub is_featured: bool,
     #[default]
     pub is_ai_assisted: bool,
+    pub draft_generation_status: Option<String>,
+    pub draft_generation_error: Option<String>,
     #[default]
     pub publish_web: bool,
     #[default]
