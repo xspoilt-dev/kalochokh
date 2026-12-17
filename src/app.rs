@@ -2,6 +2,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::head::{Feed, Head, Icon, OgImage, OgType, Robots, TwitterCard};
 use laravel::{Application, inertia, model};
 
+use crate::config::proxy::Proxy;
 use crate::http::middleware::{HandleInertiaRequests, example_middleware};
 use crate::models::User;
 use crate::routes;
@@ -44,7 +45,10 @@ pub fn configure() -> ApplicationBuilder {
                 .channels(routes::channels::routes)
                 .health("/up");
         })
-        .with_middleware(|middleware, _| {
+        .with_middleware(|middleware, config| {
+            if let Some(ip) = config.get::<Proxy>().and_then(Proxy::trusted_ip) {
+                middleware.trust_proxies([ip.to_string()]);
+            }
             middleware.web(|web| {
                 web.append(inertia::middleware(HandleInertiaRequests))
                     .append(example_middleware);

@@ -6,6 +6,43 @@ use laravel::http::client;
 use laravel::model::create;
 use laravel::testing::prelude::*;
 
+fn app_behind_traefik() -> Application {
+    app::testing::configure()
+        .with_env("APP_URL", "https://kalochokh.test")
+        .with_env("KALOCHOKH_TRUSTED_PROXY", "192.0.2.10")
+        .create()
+}
+
+#[laravel::test(app = app_behind_traefik)]
+async fn sources_redirects_keep_https_behind_traefik(app: Application) -> laravel::Result<()> {
+    app.get("/cp/sources")
+        .with_ip([192, 0, 2, 10])
+        .header("host", "kalochokh.test")
+        .header("x-forwarded-proto", "https")
+        .await
+        .assert_header("location", "https://kalochokh.test/cp/login");
+
+    let admin = User::factory().admin().create().await?;
+    app.post("/cp/sources")
+        .acting_as(&admin)
+        .with_ip([192, 0, 2, 10])
+        .header("host", "kalochokh.test")
+        .header("x-forwarded-proto", "https")
+        .form([
+            ("name", "BBC Bangla"),
+            ("feed_url", "https://news-api-v2.vercel.app/api/news"),
+            ("source_type", "api"),
+            ("automation_mode", "review_required"),
+            ("is_active", "1"),
+        ])
+        .await
+        .assert_header("location", "https://kalochokh.test/cp/sources");
+    app.assert_database_has("news_sources", json!({ "name": "BBC Bangla", "is_active": true }))
+        .await;
+
+    Ok(())
+}
+
 #[laravel::test]
 async fn public_readers_see_published_news_and_feeds(app: Application) -> laravel::Result<()> {
     app.seed(app::seeders::database).await;
