@@ -2,13 +2,6 @@ name: CI
 
 on:
     pull_request:
-    workflow_dispatch:
-        inputs:
-            dry_run:
-                description: Build and test containers without deploying
-                type: boolean
-                default: true
-
 permissions:
     contents: read
 
@@ -19,7 +12,6 @@ concurrency:
 jobs:
     rust:
         name: Rust
-        if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         services:
             postgres:
@@ -63,7 +55,6 @@ jobs:
 
     frontend:
         name: Frontend
-        if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
@@ -84,35 +75,3 @@ jobs:
 
             - name: Build assets
               run: npm run build:ssr
-
-    release:
-        name: Build and release
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        runs-on: ubuntu-latest
-        timeout-minutes: 60
-        environment: production
-        steps:
-            - uses: actions/checkout@v7
-              with:
-                  persist-credentials: false
-            - uses: docker/setup-buildx-action@v4
-            - name: Build immutable release
-              uses: docker/build-push-action@v7
-              with:
-                  context: .
-                  load: true
-                  tags: kalochokh:${{ github.sha }}
-                  cache-from: type=gha
-                  cache-to: type=gha,mode=max,ignore-error=true
-            - name: Verify PostgreSQL migrations and runtime
-              if: inputs.dry_run
-              run: bash deploy/smoke.sh
-            - name: Deploy to Traefik VPS
-              if: ${{ !inputs.dry_run }}
-              env:
-                  VPS_HOST: ${{ secrets.VPS_HOST }}
-                  VPS_USER: ${{ secrets.VPS_USER }}
-                  VPS_PORT: ${{ secrets.VPS_PORT }}
-                  VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-                  VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-              run: bash deploy/send.sh
