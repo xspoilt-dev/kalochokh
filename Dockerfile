@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM rust:1.99-trixie AS backend
+ARG CARGO_BUILD_JOBS
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && touch src/lib.rs && printf 'fn main() {}\n' > src/main.rs \

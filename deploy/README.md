@@ -18,7 +18,7 @@ The five secrets are saved as repository secrets in `xspoilt-dev/kalochokh`. The
 
 Never put the private key or `/root/kalochokh/.env` in the repository. Keep a protected backup of both. The SSH key has no passphrase because GitHub Actions uses it without an interactive prompt.
 
-Pull requests run Rust and frontend checks. A push to `main` builds the release image and deploys over SSH. The manual workflow starts with dry run enabled and uses a temporary PostgreSQL stack. Uncheck dry run to redeploy `main`.
+From the VPS checkout at `/root/kalochokh/source`, run `bash deploy/up.sh` to build and start Kalochokh. Pull requests run Rust and frontend checks. GitHub Actions also supports optional manual releases and starts with dry run selected.
 
 ## Domains
 
