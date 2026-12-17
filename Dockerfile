@@ -1,16 +1,19 @@
 # syntax=docker/dockerfile:1
 FROM rust:1.99-trixie AS backend
 WORKDIR /build
-COPY Cargo.toml Cargo.lock build.rs ./
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && touch src/lib.rs && printf 'fn main() {}\n' > src/main.rs \
+    && cargo build --release --locked --bin kalochokh \
+    && cargo clean --release -p kalochokh
+COPY build.rs ./
 COPY database database
 COPY src src
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/build/target \
-    cargo build --release --locked --bin kalochokh && strip -o /kalochokh target/release/kalochokh
+RUN cargo build --release --locked --bin kalochokh && strip -o /kalochokh target/release/kalochokh
 
 FROM node:24-trixie-slim AS frontend
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --no-audit --no-fund
 COPY resources resources
 COPY public public
 COPY tsconfig.json vite.config.ts ./

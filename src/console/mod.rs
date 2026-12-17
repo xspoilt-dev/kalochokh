@@ -1,4 +1,5 @@
 mod inspire;
+mod provision_admin;
 
 use laravel::schedule::{self, Schedule};
 

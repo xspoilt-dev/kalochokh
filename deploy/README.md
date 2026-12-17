@@ -2,7 +2,7 @@
 
 The VPS at 194.233.72.34 has Docker Compose and the existing `traefik-public` network. I installed a dedicated deployment public key on the root account and tested key based SSH. The matching private key is stored only on this computer at `C:\Users\Minhajul Islam\.ssh\kalochokh-deploy`. The VPS application key and PostgreSQL passwords were generated on the server and saved in `/root/kalochokh/.env` with private file permissions.
 
-The application has not been deployed. The Docker image build was stopped locally. The five GitHub repository secrets are configured. DNS for the secondary domain still needs to be configured.
+The five GitHub repository secrets connect the release workflow to the VPS.
 
 ## Values to save in GitHub
 
@@ -18,7 +18,7 @@ The five secrets are saved as repository secrets in `xspoilt-dev/kalochokh`. The
 
 Never put the private key or `/root/kalochokh/.env` in the repository. Keep a protected backup of both. The SSH key has no passphrase because GitHub Actions uses it without an interactive prompt.
 
-The workflow checks code, builds the image, tests a temporary PostgreSQL deployment, and transfers the image over SSH. It runs deployment only from `main` when the repository Actions variable `DEPLOY_ENABLED` is `true`. The manual workflow starts with dry run enabled.
+Pull requests run Rust and frontend checks. A push to `main` builds the release image and deploys over SSH. The manual workflow starts with dry run enabled and uses a temporary PostgreSQL stack. Uncheck dry run to redeploy `main`.
 
 ## Domains
 
@@ -26,9 +26,8 @@ The configured primary domain is `kalochokh.com`. The secondary hostname `news.k
 
 ## Steps remaining
 
-1. Create a GitHub environment named `production` if it does not already exist. Restrict deployments to `main` if that control is available. Add the repository Actions variable `DEPLOY_ENABLED=true` only when ready for live deployment.
-2. Add the `news.kalochokh.com` DNS record through your DNS provider. Check that both names reach Traefik.
-3. Run the GitHub workflow with dry run checked first, then uncheck it for the first deployment.
-4. Verify HTTPS, `/up`, `/sitemap.xml` and `/cp/login`. Provision a production administrator separately. Do not run the demo seeder.
+1. Add the `news.kalochokh.com` DNS record through your DNS provider. Check that both names reach Traefik.
+2. To provision the first admin, put the email and initial password on separate lines in `/root/kalochokh/admin-bootstrap` with permissions `0600`. After migrations, the release reads this file through standard input and removes it after successful provisioning.
+3. Verify HTTPS, `/up`, `/sitemap.xml` and `/cp/login`.
 
 On the VPS, deployment files live under `/root/kalochokh/releases/<commit>`. PostgreSQL and uploads use persistent Docker volumes. The deployment script creates a database dump before replacing an existing release. Keep off server backups of the database, media volume and `/root/kalochokh/.env`. Do not run `docker compose down -v` against this project.

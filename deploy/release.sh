@@ -25,6 +25,10 @@ if [[ -f "$current/compose.vps.yml" && "$current" != "$release" ]]; then
     mv "$dump.partial" "$dump"
 fi
 stack "$release" run --rm --no-deps -T web kalochokh migrate --force
+if [[ -s "$root/admin-bootstrap" ]]; then
+    stack "$release" run --rm --no-deps -T web kalochokh newsroom:provision-admin < "$root/admin-bootstrap"
+    rm -- "$root/admin-bootstrap"
+fi
 if stack "$release" up -d --no-deps --wait --wait-timeout 150 web worker scheduler &&
    stack "$release" exec -T web curl -fsS http://127.0.0.1:8000/sitemap.xml >/dev/null; then
     ln -sfn "$release" "$root/current"
