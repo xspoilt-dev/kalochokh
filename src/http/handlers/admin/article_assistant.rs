@@ -24,6 +24,7 @@ pub struct AssistantInput {
 
 #[derive(Deserialize)]
 struct Suggestion {
+    #[serde(default)]
     reply: String,
     replacement: Option<String>,
 }
@@ -55,19 +56,29 @@ pub async fn store(
         Ok(content) => content,
         Err(error) => return Ok(Json(json!({"error":error}))),
     };
-    let raw = content.trim().trim_start_matches("```json").trim_matches('`').trim();
-    let Ok(suggestion) = serde_json::from_str::<Suggestion>(raw) else {
-        return Ok(Json(
-            json!({"error":"Provider returned an invalid suggestion. Try a shorter request."}),
-        ));
+    let raw = llm::json_object(&content);
+    let mut suggestion = match serde_json::from_str::<Suggestion>(raw) {
+        Ok(value) => value,
+        Err(_) if !raw.starts_with(['{', '[']) => Suggestion {
+            reply: content.trim().to_owned(),
+            replacement: None,
+        },
+        Err(_) => {
+            return Ok(Json(
+                json!({"error":"Incomplete JSON response. Check the output token limit or enable JSON mode for a supported model."}),
+            ));
+        }
     };
+    if suggestion.reply.trim().is_empty() && suggestion.replacement.is_some() {
+        suggestion.reply = "Review the suggested change.".into();
+    }
     let replacement = suggestion
         .replacement
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
     if suggestion.reply.trim().is_empty()
-        || suggestion.reply.chars().count() > 3000
+        || suggestion.reply.chars().count() > 20000
         || replacement.is_some_and(|s| s.chars().count() > limit)
     {
         return Ok(Json(

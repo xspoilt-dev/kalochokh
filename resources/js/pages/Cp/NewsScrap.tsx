@@ -5,7 +5,7 @@ import { CpLayout, useStaff } from '../../layouts/CpLayout';
 import { useDialogs } from '../../components/Dialogs';
 import type { NewsSource } from '../../types/news';
 
-type Entry = { title: string; link: string; imported: boolean; can_generate: boolean };
+type Entry = { article_id: number | null; title: string; link: string; imported: boolean; can_generate: boolean };
 type Mode = 'single' | 'bulk' | 'all';
 
 export default function NewsScrap({
@@ -77,7 +77,7 @@ export default function NewsScrap({
                 <section className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#14161D]">
                     <h2 className="text-lg font-bold">Scan a news source</h2>
                     <p className="mb-4 text-sm text-neutral-500">
-                        Discover recent links from a configured feed or website. Imported links enter the review queue.
+                        Open a story in the editor or import several into the review queue.
                     </p>
                     <div className="flex flex-wrap items-end gap-3">
                         <label className="min-w-56 flex-1 text-sm font-semibold">
@@ -124,7 +124,10 @@ export default function NewsScrap({
                             <div>
                                 <h2 className="text-lg font-bold">Discovered articles</h2>
                                 <p className="text-sm text-neutral-500">
-                                    {entries.length} found · {available.length} available · up to 100 per scan
+                                    {entries.length} found · {available.length} available ·{' '}
+                                    <strong aria-live="polite">
+                                        {mode === 'all' ? 'All available' : selected.length} selected
+                                    </strong>
                                 </p>
                             </div>
                             <label className="text-sm font-semibold">
@@ -153,15 +156,18 @@ export default function NewsScrap({
                                     )
                                 }
                             >
-                                {selected.length === available.length ? 'Clear selection' : 'Select all new'}
+                                {selected.length === available.length ? 'Clear selection' : 'Select all available'}
                             </button>
                         )}
                         <div className="max-h-[45vh] overflow-y-auto divide-y divide-neutral-200 dark:divide-neutral-800">
                             {entries.map((entry) => (
-                                <label key={entry.link} className="flex items-start gap-3 py-3">
+                                <label
+                                    key={entry.link}
+                                    className={`flex items-start gap-3 rounded-md border-l-4 p-3 ${selected.includes(entry.link) || (mode === 'all' && available.includes(entry)) ? 'border-red-600 bg-red-50 dark:bg-red-950/40' : 'border-transparent'} ${available.includes(entry) ? 'cursor-pointer' : ''}`}
+                                >
                                     {mode !== 'all' && (
                                         <input
-                                            className="mt-1"
+                                            className="mt-1 size-4 shrink-0 accent-red-700"
                                             type={mode === 'single' ? 'radio' : 'checkbox'}
                                             name="article"
                                             disabled={entry.imported && !(provider && entry.can_generate)}
@@ -177,7 +183,7 @@ export default function NewsScrap({
                                             }
                                         />
                                     )}
-                                    <span className="min-w-0">
+                                    <span className="min-w-0 flex-1">
                                         <span className="block font-medium">{entry.title}</span>
                                         <span title={entry.link} className="block truncate text-xs text-neutral-500">
                                             {entry.link}
@@ -190,6 +196,15 @@ export default function NewsScrap({
                                             </span>
                                         )}
                                     </span>
+                                    {entry.article_id && (
+                                        <Link
+                                            href={'/cp/articles/' + entry.article_id + '/edit'}
+                                            className="cp-btn shrink-0"
+                                            onClick={(e) => e.stopPropagation()}
+                                        >
+                                            Open editor
+                                        </Link>
+                                    )}
                                 </label>
                             ))}
                             {entries.length === 0 && (
@@ -212,10 +227,18 @@ export default function NewsScrap({
                                 Draft writing
                                 <select
                                     value={provider}
-                                    onChange={(e) => setProvider(e.target.value)}
+                                    onChange={(e) => {
+                                        setProvider(e.target.value);
+                                        if (!e.target.value)
+                                            setSelected((old) =>
+                                                old.filter((link) =>
+                                                    entries.some((item) => item.link === link && !item.imported),
+                                                ),
+                                            );
+                                    }}
                                     className="mt-1 block w-full rounded-lg border border-neutral-300 bg-transparent p-2 dark:border-neutral-700"
                                 >
-                                    <option value="">Import source leads only</option>
+                                    <option value="">Full text · no AI</option>
                                     {providers.map((item) => (
                                         <option key={item.id} value={item.id}>
                                             Write with {item.name}
@@ -256,7 +279,9 @@ export default function NewsScrap({
                                 ? 'Import and queue writing'
                                 : mode === 'all'
                                   ? 'Queue full source import'
-                                  : 'Import selected'}
+                                  : mode === 'single'
+                                    ? 'Import and open editor'
+                                    : `Import ${selected.length} selected`}
                         </button>
                     </section>
                 )}

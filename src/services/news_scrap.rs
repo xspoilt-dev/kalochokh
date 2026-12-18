@@ -13,6 +13,7 @@ const LEAD_SUMMARY: &str = "Source lead — verify facts and write an original r
 pub struct ScrapEntry {
     pub title: String,
     pub link: String,
+    pub article_id: Option<u64>,
     pub imported: bool,
     pub can_generate: bool,
 }
@@ -46,9 +47,12 @@ pub async fn preview(entries: &[FeedEntry]) -> laravel::Result<Vec<ScrapEntry>> 
         result.push(ScrapEntry {
             title: entry.title.clone(),
             link: entry.link.clone(),
+            article_id: existing.as_ref().map(|a| a.id),
             imported: existing.is_some(),
             can_generate: existing.as_ref().is_some_and(|article| {
-                is_source_lead(article) && article.draft_generation_status.as_deref() != Some("queued")
+                article.status == ArticleStatus::PendingReview
+                    && is_source_lead(article)
+                    && article.draft_generation_status.as_deref() != Some("queued")
             }),
         });
     }
@@ -83,6 +87,7 @@ pub async fn import(
             .await?
         {
             if let Some(provider_id) = provider_id
+                && existing.status == ArticleStatus::PendingReview
                 && is_source_lead(&existing)
                 && existing.draft_generation_status.as_deref() != Some("queued")
             {
@@ -115,7 +120,9 @@ pub async fn import(
             title,
             slug,
             summary: LEAD_SUMMARY,
-            body: format!("Source: {}\n{}", source.name, entry.link),
+            body: "",
+            source_text: entry.full_text,
+            cover_image_url: entry.image_url.filter(|u| u.starts_with("https://") && u.len() <= 500),
             source_name: Some(source.name.clone()),
             source_url: Some(entry.link),
             status: ArticleStatus::PendingReview,
@@ -131,6 +138,10 @@ pub async fn import(
             }
             .dispatch()
             .await?;
+        } else if article.source_text.is_none() {
+            crate::jobs::fetch_source_text::FetchSourceText { article_id: article.id }
+                .dispatch()
+                .await?;
         }
         count += 1;
     }
@@ -142,9 +153,20 @@ pub async fn import(
     Ok(count)
 }
 
-fn is_source_lead(article: &Article) -> bool {
-    article.status == ArticleStatus::PendingReview
-        && !article.is_ai_assisted
+pub fn is_source_lead(article: &Article) -> bool {
+    matches!(article.status, ArticleStatus::PendingReview | ArticleStatus::Draft) && untouched_source(article)
+}
+
+pub fn untouched_source(article: &Article) -> bool {
+    !article.is_ai_assisted
         && article.summary == LEAD_SUMMARY
-        && article.body.starts_with("Source: ")
+        && (article.body.is_empty() || article.body.starts_with("Source: "))
+}
+
+pub fn source_key(feed: &str) -> String {
+    let normal = feed.trim().trim_end_matches('/');
+    if normal == "https://news-api-v2.vercel.app" {
+        return format!("{normal}/api/news");
+    }
+    normal.to_owned()
 }

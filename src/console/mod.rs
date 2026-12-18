@@ -17,7 +17,11 @@ fn schedule(schedule: &mut Schedule) {
 pub async fn ingest_active_sources() -> laravel::Result<()> {
     let sources = NewsSource::query().filter(NewsSource::is_active.eq(true)).get().await?;
 
+    let mut seen = std::collections::HashSet::new();
     for source in sources {
+        if !seen.insert(crate::services::news_scrap::source_key(&source.feed_url)) {
+            continue;
+        }
         IngestSource { source_id: source.id }.dispatch().await?;
     }
 

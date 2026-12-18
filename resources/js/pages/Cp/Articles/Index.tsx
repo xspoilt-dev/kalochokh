@@ -346,7 +346,7 @@ export default function ArticlesIndex({
                     const edit = editor || a.status === 'draft' || a.status === 'pending_review';
                     const url = '/cp/articles/' + a.id;
                     return (
-                        <div className="desk-row flex-wrap" key={a.id}>
+                        <div className="desk-row flex-wrap" data-selected={ids.includes(a.id)} key={a.id}>
                             {editor && (
                                 <input
                                     type="checkbox"

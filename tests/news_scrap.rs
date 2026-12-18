@@ -222,3 +222,91 @@ async fn provider_keys_are_encrypted_and_hidden_from_pages(app: Application) -> 
     });
     Ok(())
 }
+
+#[laravel::test]
+async fn bbc_import_editor_and_rewrite_share_full_copy(app: Application) -> laravel::Result<()> {
+    let editor = User::factory().admin().create().await?;
+    let category = Category::factory().create().await?;
+    for feed in [
+        "https://news-api-v2.vercel.app/",
+        "https://news-api-v2.vercel.app/api/news",
+    ] {
+        create!(NewsSource {
+            name: "BBC Bangla",
+            feed_url: feed,
+            source_type: SourceType::Api,
+            default_category_id: Some(category.id),
+            is_active: true
+        })
+        .await?;
+    }
+    let source = NewsSource::query().first().await?.unwrap();
+    let provider = create!(LlmProvider {
+        name: "Router",
+        base_url: "https://openrouter.ai/api/v1",
+        api_key: laravel::crypt::encrypt_string("fake")?,
+        model: "fake",
+        reasoning_enabled: false,
+        max_tokens: 4096,
+        is_active: true
+    })
+    .await?;
+    let link = "https://www.bbc.com/bengali/articles/abc123";
+    let http=client::fake()
+        .with("news-api-v2.vercel.app/api/news*",json!({"success":true,"total":1,"data":[{"title":"Lead","link":link}]}))
+        .with("news-api-v2.vercel.app/api/article/abc123",json!({"data":{"text":"Opening paragraph.\n\nFinal paragraph."}}))
+        .with("openrouter.ai/*",json!({"choices":[{"message":{"content":"~~~json\n{\"title\":\"Report\",\"summary\":\"Summary\",\"body\":\"## Details\\n\\nBody\",\"tags\":[\"News\",\"Dhaka\"],\"meta_title\":\"Search title\",\"meta_description\":\"Search description\",\"social_caption\":\"Share\"}\n~~~"}}]}));
+    app.get("/cp/news-scrap")
+        .acting_as(&editor)
+        .await
+        .assert_inertia()
+        .has_count("sources", 1);
+    app.post("/cp/news-scrap")
+        .acting_as(&editor)
+        .json(json!({"source_id":source.id,"mode":"single","links":[link]}))
+        .await
+        .assert_redirect();
+    let article = Article::query()
+        .filter(Article::source_url.eq(link))
+        .first()
+        .await?
+        .unwrap();
+    app.get(format!("/cp/articles/{}/edit", article.id))
+        .acting_as(&editor)
+        .await
+        .assert_ok()
+        .assert_see("Opening paragraph.")
+        .assert_see("Final paragraph.");
+    app.post(format!("/cp/articles/{}/draft",article.id)).acting_as(&editor).json(json!({"provider_id":provider.id,"notes":"Unsaved reporting from editor."})).await.assert_ok().assert_json(json!({"draft":{"title":"Report","summary":"Summary","body":"<h2>Details</h2><p>Body</p>","tags":"News, Dhaka","meta_title":"Search title","meta_description":"Search description","social_caption":"Share"}}));
+    http.assert_sent(|r| {
+        r.data()["max_tokens"] == 4096
+            && r.data()["reasoning"]["enabled"] == false
+            && r.data()["messages"][1]["content"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("Unsaved reporting from editor.")
+    });
+    assert!(Article::find_or_fail(article.id).await?.body.is_empty());
+    Ok(())
+}
+
+#[laravel::test]
+async fn partial_provider_output_is_not_applied(_app: Application) -> laravel::Result<()> {
+    let provider = create!(LlmProvider {
+        name: "Router",
+        base_url: "https://openrouter.ai/api/v1",
+        api_key: laravel::crypt::encrypt_string("fake")?,
+        model: "fake",
+        max_tokens: 512,
+        is_active: true
+    })
+    .await?;
+    let http = client::fake().with(
+        "openrouter.ai/*",
+        json!({"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}),
+    );
+    let result = app::services::llm::complete(&provider, json!([])).await;
+    assert!(result.unwrap_err().contains("512"));
+    http.assert_sent_count(1);
+    Ok(())
+}

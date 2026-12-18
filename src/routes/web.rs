@@ -31,6 +31,7 @@ pub fn routes(route: &mut Router) {
             route.get("/articles", admin::articles::index);
             route.get("/articles/create", admin::articles::create);
             route.post("/articles", admin::articles::store);
+            route.post("/article-draft", admin::article_drafts::preview);
             route.post("/article-assistant", admin::article_assistant::store);
             route.post("/articles/bulk", admin::article_bulk_actions::store);
             route.get("/article-selections", admin::article_selections::index);

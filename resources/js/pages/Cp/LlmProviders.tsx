@@ -30,7 +30,7 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
         reasoning_enabled: provider?.reasoning_enabled ?? false,
         reasoning_effort: provider?.reasoning_effort ?? 'medium',
         json_mode: provider?.json_mode ?? false,
-        max_tokens: provider?.max_tokens ?? 1024,
+        max_tokens: provider?.max_tokens ?? 4096,
         is_active: provider?.is_active ?? true,
     });
     function submit(event: FormEvent) {
@@ -90,7 +90,7 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
                 />
             </label>
             <label className="block text-sm font-semibold">
-                Maximum output tokens
+                Maximum output tokens per request
                 <input
                     className={field}
                     type="number"
@@ -100,7 +100,23 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
                     value={form.data.max_tokens}
                     onChange={(e) => form.setData('max_tokens', Number(e.target.value))}
                 />
+                <span className="mt-1 block text-xs font-normal text-neutral-500">
+                    Try 4,096 for Bangla articles. Reasoning can consume part of this budget.
+                </span>
             </label>
+            <div className="flex flex-wrap gap-2">
+                {[1024, 4096, 8192].map((n) => (
+                    <button
+                        type="button"
+                        key={n}
+                        className="cp-btn"
+                        aria-pressed={form.data.max_tokens === n}
+                        onClick={() => form.setData('max_tokens', n)}
+                    >
+                        {n} tokens
+                    </button>
+                ))}
+            </div>
             <label className="flex items-center gap-2 text-sm">
                 <input
                     type="checkbox"
@@ -140,8 +156,8 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
                 Provider enabled
             </label>
             <p className="text-xs text-neutral-500">
-                Enable reasoning and JSON only when supported by your model. When reasoning is off, the provider's
-                default applies.
+                Enable reasoning and JSON only when supported by your model. OpenRouter receives an explicit off
+                setting. Some models require reasoning.
             </p>
             {Object.entries(form.errors).map(([key, message]) => (
                 <p role="alert" key={key} className="text-sm text-red-600">

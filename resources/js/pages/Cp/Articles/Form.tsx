@@ -1,6 +1,6 @@
 import { Link, router, useForm } from '@inertiajs/react';
 import { Eye } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, useState, useEffect } from 'react';
+import { type ChangeEvent, type FormEvent, useState, useEffect, useRef } from 'react';
 
 import { articleUrl } from '../../../components/ArticleCard';
 import { useDialogs } from '../../../components/Dialogs';
@@ -44,7 +44,7 @@ export default function ArticleForm({
     mediaAssets: MediaAsset[];
     article: Article | null;
     dispatches: SocialDispatch[];
-    providers?: { id: number; name: string }[];
+    providers?: { id: number; name: string; max_tokens: number }[];
 }) {
     const { editor, user } = useStaff();
     const dialogs = useDialogs();
@@ -54,7 +54,7 @@ export default function ArticleForm({
     const [uploading, setUploading] = useState(false);
     const [uploadError, setUploadError] = useState<string | null>(null);
     const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
-    const [briefProvider, setBriefProvider] = useState('');
+    const [briefProvider, setBriefProvider] = useState(providers[0] ? String(providers[0].id) : '');
     const [brief, setBrief] = useState('');
     const [briefError, setBriefError] = useState('');
     const [briefLoading, setBriefLoading] = useState(false);
@@ -203,7 +203,7 @@ export default function ArticleForm({
 
     const handleSubmit = (e: FormEvent) => {
         e.preventDefault();
-        if (recoverable || form.processing || uploading) return;
+        if (recoverable || form.processing || draftLoading || uploading) return;
         void submitWithStatus(form.data.status);
     };
 
@@ -279,37 +279,54 @@ export default function ArticleForm({
         }
     }
 
+    const [beforeRewrite, setBeforeRewrite] = useState<typeof form.data | null>(null);
+    const latestData = useRef(form.data);
+    useEffect(() => {
+        latestData.current = form.data;
+    }, [form.data]);
     async function generateDraft() {
-        if (
-            !article ||
-            !briefProvider ||
-            !(await dialogs.confirm({
-                title: 'Generate article draft?',
-                description:
-                    'Source material will be sent to the provider and the current form text replaced. Token charges may apply.',
-                confirmLabel: 'Generate draft',
-            }))
-        )
+        if (!briefProvider || draftLoading || form.processing || article?.draft_generation_status === 'queued') return;
+        const snapshot = form.data;
+        const doc = new DOMParser().parseFromString(snapshot.body, 'text/html');
+        const text =
+            Array.from(doc.querySelectorAll('p,h2,h3'))
+                .map((p) => p.textContent)
+                .join('\n\n') || doc.body.textContent;
+        const notes = [text, draftNotes].filter(Boolean).join('\n\n').trim();
+        if (!notes) {
+            setDraftError('Add article text or verified notes before rewriting.');
             return;
+        }
+        if (Array.from(notes).length > 100000) {
+            setDraftError('Text exceeds 100,000 characters. Shorten it before sending.');
+            return;
+        }
         setDraftLoading(true);
         setDraftError('');
         try {
-            const response = await fetch('/cp/articles/' + article.id + '/draft', {
+            const response = await fetch(article ? '/cp/articles/' + article.id + '/draft' : '/cp/article-draft', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
                     Accept: 'application/json',
                     'X-XSRF-TOKEN': getXsrfToken(),
                 },
-                body: JSON.stringify({ provider_id: Number(briefProvider), notes: draftNotes || null }),
+                body: JSON.stringify({ provider_id: Number(briefProvider), notes, title: snapshot.title }),
             });
             if (!response.ok) throw new Error('Could not generate the article.');
             const result = (await response.json()) as {
-                draft?: { title: string; summary: string; body: string };
+                draft?: Pick<
+                    typeof form.data,
+                    'title' | 'summary' | 'body' | 'meta_title' | 'meta_description' | 'tags' | 'social_caption'
+                >;
                 error?: string;
             };
             if (!result.draft) throw new Error(result.error ?? 'The provider returned no draft.');
+            if (JSON.stringify(latestData.current) !== JSON.stringify(snapshot))
+                throw new Error('Draft changed during rewriting. Your edits were kept.');
+            setBeforeRewrite(snapshot);
             const draft = result.draft;
+            if (!draft.tags) draft.tags = snapshot.tags;
             form.setData((data) => ({ ...data, ...draft, is_ai_assisted: true }));
         } catch (error) {
             setDraftError(error instanceof Error ? error.message : 'Could not generate the article.');
@@ -342,7 +359,7 @@ export default function ArticleForm({
                     {form.data.status === 'draft' && (
                         <button
                             type="button"
-                            disabled={form.processing || Boolean(recoverable)}
+                            disabled={draftLoading || form.processing || Boolean(recoverable)}
                             onClick={() => submitWithStatus('pending_review')}
                             className="cp-btn"
                         >
@@ -352,7 +369,7 @@ export default function ArticleForm({
                     <button
                         type="button"
                         className="cp-primary"
-                        disabled={form.processing || Boolean(recoverable) || uploading}
+                        disabled={draftLoading || form.processing || Boolean(recoverable) || uploading}
                         onClick={() => submitWithStatus(form.data.status)}
                     >
                         {form.processing ? 'Saving…' : actionLabel}
@@ -362,7 +379,7 @@ export default function ArticleForm({
         >
             {article && providers.length > 0 && (
                 <details className="panel mb-4 space-y-3">
-                    <summary className="cursor-pointer font-bold mb-3">AI writing tools</summary>
+                    <summary className="cursor-pointer font-bold mb-3">Reporting brief</summary>
                     <p className="text-sm text-neutral-500">
                         Generate reporting questions from the saved headline. Review the result before using it.
                     </p>
@@ -373,7 +390,6 @@ export default function ArticleForm({
                             onChange={(e) => setBriefProvider(e.target.value)}
                             className="rounded-lg border border-neutral-300 bg-transparent p-2 dark:border-neutral-700"
                         >
-                            <option value="">Select provider</option>
                             {providers.map((provider) => (
                                 <option key={provider.id} value={provider.id}>
                                     {provider.name}
@@ -389,36 +405,6 @@ export default function ArticleForm({
                             {briefLoading ? 'Generating…' : 'Generate brief'}
                         </button>
                     </div>
-                    {article && (article.status === 'draft' || article.status === 'pending_review') && (
-                        <div className="space-y-2">
-                            <label className="block text-sm font-semibold">
-                                Verified reporting notes
-                                <textarea
-                                    value={draftNotes}
-                                    onChange={(e) => setDraftNotes(e.target.value)}
-                                    maxLength={12000}
-                                    placeholder="Optional. Leave blank to use available source material."
-                                    className="mt-1 block w-full rounded-lg border border-neutral-300 bg-transparent p-2 dark:border-neutral-700"
-                                />
-                            </label>
-                            <button
-                                type="button"
-                                className="cp-primary"
-                                disabled={!briefProvider || draftLoading}
-                                onClick={generateDraft}
-                            >
-                                {draftLoading ? 'Writing…' : 'Generate article draft'}
-                            </button>
-                            <p className="text-xs text-neutral-500">
-                                Review and save the generated text. Source material is sent to the selected provider.
-                            </p>
-                            {draftError && (
-                                <p role="alert" className="text-sm text-red-600">
-                                    {draftError}
-                                </p>
-                            )}
-                        </div>
-                    )}
                     {briefError && (
                         <p role="alert" className="text-red-600">
                             {briefError}
@@ -452,7 +438,7 @@ export default function ArticleForm({
             )}
             {article?.source_url && (
                 <div className="panel mb-4 text-sm">
-                    Source lead ·{' '}
+                    Source ·{' '}
                     <a className="text-blue-700 underline" href={article.source_url} target="_blank" rel="noreferrer">
                         Verify original source
                     </a>
@@ -461,7 +447,7 @@ export default function ArticleForm({
                     )}
                     {article.draft_generation_error && (
                         <p role="alert" className="mt-2 text-red-600">
-                            Writing failed. {article.draft_generation_error}
+                            {article.draft_generation_error}
                         </p>
                     )}
                     <p className="mt-1 text-neutral-500">
@@ -533,28 +519,129 @@ export default function ArticleForm({
                                 )}
                             </div>
 
-                            {/* TL;DR Bullets */}
-                            <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
-                                <label className="mb-2 block text-xs font-bold text-[#E10600]">Key points</label>
-                                <div className="space-y-2">
-                                    {bullets.map((val, idx) => (
-                                        <input
-                                            key={idx}
-                                            type="text"
-                                            value={val}
-                                            onChange={(e) => {
-                                                const copy = [...bullets];
-                                                copy[idx] = e.target.value;
-                                                setBullets(copy);
-                                            }}
-                                            placeholder={`Key point ${idx + 1}`}
-                                            className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm focus:border-[#E10600] focus:outline-none dark:border-neutral-700 dark:bg-neutral-950"
-                                        />
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* Rich Text Editor */}
+                            {initialBullets.length > 0 && (
+                                <>
+                                    <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/50">
+                                        <label className="mb-2 block text-xs font-bold text-[#E10600]">
+                                            Key points
+                                        </label>
+                                        <div className="space-y-2">
+                                            {bullets.map((val, idx) => (
+                                                <input
+                                                    key={idx}
+                                                    type="text"
+                                                    value={val}
+                                                    onChange={(e) => {
+                                                        const copy = [...bullets];
+                                                        copy[idx] = e.target.value;
+                                                        setBullets(copy);
+                                                    }}
+                                                    placeholder={`Key point ${idx + 1}`}
+                                                    className="w-full rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-sm focus:border-[#E10600] focus:outline-none dark:border-neutral-700 dark:bg-neutral-950"
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+                                </>
+                            )}
+                            {editor &&
+                                providers.length > 0 &&
+                                (!article || ['draft', 'pending_review'].includes(article.status)) && (
+                                    <div className="space-y-2">
+                                        <div className="flex flex-wrap gap-2">
+                                            <select
+                                                className="cp-input min-w-0 flex-1"
+                                                aria-label="Rewrite provider"
+                                                value={briefProvider}
+                                                disabled={draftLoading}
+                                                onChange={(e) => setBriefProvider(e.target.value)}
+                                            >
+                                                {providers.map((p) => (
+                                                    <option key={p.id} value={p.id}>
+                                                        {p.name} · {p.max_tokens} tokens
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <button
+                                                type="button"
+                                                className="cp-primary"
+                                                disabled={
+                                                    !briefProvider ||
+                                                    draftLoading ||
+                                                    form.processing ||
+                                                    article?.draft_generation_status === 'queued'
+                                                }
+                                                onClick={generateDraft}
+                                            >
+                                                {draftLoading ? 'Rewriting…' : 'Rewrite & fill SEO'}
+                                            </button>
+                                        </div>
+                                        <details>
+                                            <summary className="cursor-pointer text-xs font-medium">
+                                                Additional reporting notes
+                                            </summary>
+                                            <textarea
+                                                className="cp-input mt-2 w-full"
+                                                value={draftNotes}
+                                                onChange={(e) => setDraftNotes(e.target.value)}
+                                            />
+                                        </details>
+                                        <p className="text-xs text-neutral-500">
+                                            Uses the current body and notes. Replaces text and formatting, headline,
+                                            summary, tags, SEO and social caption. Review before saving.{' '}
+                                            {user?.role === 'admin' && (
+                                                <a
+                                                    className="underline"
+                                                    href="/cp/llm-providers"
+                                                    target="_blank"
+                                                    rel="noreferrer"
+                                                >
+                                                    Token settings
+                                                </a>
+                                            )}
+                                        </p>
+                                        {draftError && (
+                                            <p role="alert" className="text-sm text-red-600">
+                                                {draftError}
+                                            </p>
+                                        )}
+                                        {beforeRewrite && (
+                                            <p role="status" className="text-sm">
+                                                Rewrite applied ·{' '}
+                                                <button
+                                                    type="button"
+                                                    className="underline"
+                                                    onClick={() => {
+                                                        const {
+                                                            title,
+                                                            summary,
+                                                            body,
+                                                            tags,
+                                                            meta_title,
+                                                            meta_description,
+                                                            social_caption,
+                                                            is_ai_assisted,
+                                                        } = beforeRewrite;
+                                                        form.setData((data) => ({
+                                                            ...data,
+                                                            title,
+                                                            summary,
+                                                            body,
+                                                            tags,
+                                                            meta_title,
+                                                            meta_description,
+                                                            social_caption,
+                                                            is_ai_assisted,
+                                                        }));
+                                                        setBeforeRewrite(null);
+                                                    }}
+                                                >
+                                                    Restore pre-rewrite draft
+                                                </button>
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
                             <div>
                                 <label className="mb-1.5 block text-xs font-bold text-neutral-700 dark:text-neutral-300">
                                     Article body (rich text editor) *
@@ -566,6 +653,15 @@ export default function ArticleForm({
                                                   <ArticleAssistant
                                                       editor={instance}
                                                       providers={providers}
+                                                      provider={briefProvider}
+                                                      setProvider={setBriefProvider}
+                                                      rewriting={draftLoading}
+                                                      onRewrite={
+                                                          !article ||
+                                                          ['draft', 'pending_review'].includes(article.status)
+                                                              ? generateDraft
+                                                              : undefined
+                                                      }
                                                       article={form.data}
                                                       admin={user?.role === 'admin'}
                                                       onApply={(field, value, assisted) =>
@@ -936,7 +1032,7 @@ export default function ArticleForm({
                         </Link>
                         <button
                             type="submit"
-                            disabled={form.processing || Boolean(recoverable) || uploading}
+                            disabled={draftLoading || form.processing || Boolean(recoverable) || uploading}
                             className="flex-1 rounded-xl bg-[#E10600] py-2.5 text-xs font-bold text-white hover:opacity-90"
                         >
                             {actionLabel}

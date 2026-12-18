@@ -231,8 +231,8 @@ async fn cp_admin_can_manage_categories_settings_and_approve_drafts(app: Applica
         .await
         .assert_redirect();
 
-    let published = Article::find_or_fail(drafted.id).await?;
-    assert_eq!(published.status, ArticleStatus::Published);
+    let unfinished = Article::find_or_fail(drafted.id).await?;
+    assert_eq!(unfinished.status, ArticleStatus::PendingReview);
 
     Ok(())
 }

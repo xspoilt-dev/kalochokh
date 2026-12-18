@@ -9,8 +9,10 @@ use crate::services::article_drafting;
 pub struct DraftInput {
     #[validate(required)]
     pub provider_id: u64,
-    #[validate(max_length(12000))]
+    #[validate(max_length(100000))]
     pub notes: Option<String>,
+    #[validate(max_length(255))]
+    pub title: Option<String>,
 }
 
 pub async fn store(
@@ -25,20 +27,39 @@ pub async fn store(
             json!({"error": "Move the article to draft or review before generating text."}),
         ));
     }
+    generate(input, Some(&article)).await
+}
+
+pub async fn preview(
+    Authenticated(user): Authenticated<User>,
+    Valid(input): Valid<DraftInput>,
+) -> laravel::Result<Json<Value>> {
+    user.authorize(ArticlePolicy::publish, ()).await?;
+    generate(input, None).await
+}
+
+async fn generate(input: DraftInput, article: Option<&Article>) -> laravel::Result<Json<Value>> {
     let Some(provider) = LlmProvider::find(input.provider_id).await? else {
         return Ok(Json(json!({"error": "Provider not found."})));
     };
-    let facts = match input.notes.filter(|notes| !notes.trim().is_empty()) {
-        Some(notes) => notes,
-        None => match article_drafting::source_facts(&article).await {
+    let facts = match (input.notes.filter(|notes| !notes.trim().is_empty()), article) {
+        (Some(notes), _) => notes,
+        (None, None) => return Ok(Json(json!({"error":"Add reporting notes first."}))),
+        (None, Some(article)) => match article_drafting::source_facts(article).await {
             Ok(facts) => facts,
             Err(error) => return Ok(Json(json!({"error": error}))),
         },
     };
     match article_drafting::write(
         &provider,
-        &article.title,
-        article.source_name.as_deref().unwrap_or("Editorial notes"),
+        input
+            .title
+            .as_deref()
+            .or_else(|| article.map(|a| a.title.as_str()))
+            .unwrap_or_default(),
+        article
+            .and_then(|a| a.source_name.as_deref())
+            .unwrap_or("Editorial notes"),
         &facts,
     )
     .await

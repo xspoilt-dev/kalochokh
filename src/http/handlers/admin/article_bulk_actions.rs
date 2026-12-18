@@ -48,6 +48,12 @@ pub async fn store(
     let count = articles.len();
     match input.action.as_str() {
         "publish" => {
+            if articles
+                .iter()
+                .any(|a| a.body.trim().is_empty() || crate::services::news_scrap::untouched_source(a))
+            {
+                invalid!(ids => "Selection includes unfinished imports. Save a report for each before publishing.");
+            }
             for article in articles {
                 publish_article(article).await?;
             }

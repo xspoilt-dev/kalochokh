@@ -6,6 +6,7 @@ use crate::support::slug::strip_html_tags;
 pub struct FeedEntry {
     pub title: String,
     pub link: String,
+    pub full_text: Option<String>,
     pub summary: String,
     pub image_url: Option<String>,
 }
@@ -69,6 +70,7 @@ pub fn parse_heading_links(base: &url::Url, html: &str, limit: usize) -> Vec<Fee
         entries.push(FeedEntry {
             title,
             link: link.to_string(),
+            full_text: None,
             summary: String::new(),
             image_url: None,
         });
@@ -127,6 +129,8 @@ struct ApiEntry {
     link: String,
     #[serde(default)]
     description: Option<String>,
+    text: Option<serde_json::Value>,
+    content: Option<serde_json::Value>,
     #[serde(default, rename = "imageUrl")]
     image_url: Option<String>,
 }
@@ -136,6 +140,10 @@ impl ApiEntry {
         FeedEntry {
             title: self.title,
             link: self.link,
+            full_text: [self.text, self.content]
+                .into_iter()
+                .flatten()
+                .find_map(|value| value.as_str().filter(|s| !s.trim().is_empty()).map(str::to_owned)),
             summary: self.description.unwrap_or_default(),
             image_url: self.image_url,
         }
@@ -211,6 +219,7 @@ pub fn parse_feed_xml(xml: &str, limit: usize) -> Vec<FeedEntry> {
             entries.push(FeedEntry {
                 title: decode_xml_entities(&strip_html_tags(&title)),
                 link: link.trim().to_string(),
+                full_text: extract_tag(block, "content:encoded").or_else(|| extract_tag(block, "content")),
                 summary: decode_xml_entities(&strip_html_tags(&summary)),
                 image_url,
             });

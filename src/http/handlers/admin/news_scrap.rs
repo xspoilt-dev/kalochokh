@@ -37,11 +37,14 @@ pub async fn index(
 ) -> laravel::Result<Page> {
     user.authorize(NewsSourcePolicy::manage, ()).await?;
     head::merge(Head::new().title("News Scrap").hidden_from_robots());
-    let sources = NewsSource::query()
+    let mut sources = NewsSource::query()
         .filter(NewsSource::is_active.eq(true))
         .order_by(NewsSource::name.asc())
         .get()
         .await?;
+    let mut seen = std::collections::HashSet::new();
+    sources.sort_by_key(|s| (Some(s.id) != filters.source_id, s.name.clone(), s.id));
+    sources.retain(|s| seen.insert(news_scrap::source_key(&s.feed_url)));
     let mut entries = Vec::new();
     let mut error = None;
     if let Some(id) = filters.source_id {
@@ -116,11 +119,23 @@ pub async fn store(
         .into_iter()
         .filter(|item| matches!(input.mode, ScrapMode::All) || links.contains(&item.link))
         .collect();
-    let count = news_scrap::import(&mut source, selected, input.provider_id).await?;
+    let count = match news_scrap::import(&mut source, selected, input.provider_id).await {
+        Ok(count) => count,
+        Err(_) => invalid!(source_id => "Import failed. Check the source and make sure an active category exists."),
+    };
+    if matches!(input.mode, ScrapMode::Single)
+        && input.provider_id.is_none()
+        && let Some(article) = crate::models::Article::query()
+            .filter(crate::models::Article::source_url.eq(&links[0]))
+            .first()
+            .await?
+    {
+        return Ok(Redirect::to(format!("/cp/articles/{}/edit", article.id)));
+    }
     let message = if input.provider_id.is_some() {
         format!("{count} articles queued for AI writing.")
     } else {
-        format!("{count} new leads added to the review queue.")
+        format!("{count} articles added to the review queue.")
     };
     inertia::flash("toast", message)?;
     Ok(Redirect::to("/cp/articles?status=pending_review"))

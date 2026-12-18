@@ -31,16 +31,30 @@ type Props = {
     editor: Editor;
     providers: { id: number; name: string }[];
     admin: boolean;
+    provider: string;
+    setProvider: (value: string) => void;
+    rewriting: boolean;
+    onRewrite?: () => Promise<void>;
     article: ArticleText;
     onApply: (field: Target, text: string, assisted: boolean) => void;
 };
 
-export function ArticleAssistant({ editor, providers, article, onApply, admin }: Props) {
-    const [provider, setProvider] = useState('');
+export function ArticleAssistant({
+    editor,
+    providers,
+    article,
+    onApply,
+    admin,
+    provider,
+    setProvider,
+    rewriting,
+    onRewrite,
+}: Props) {
     const [field, setField] = useState<Field>('body');
     const [question, setQuestion] = useState('');
     const [turns, setTurns] = useState<Turn[]>([]);
-    const [busy, setBusy] = useState(false);
+    const [sending, setBusy] = useState(false);
+    const busy = sending || rewriting;
     const [error, setError] = useState('');
     const [undo, setUndo] = useState<{ key: Target; before: string; after: string; assisted: boolean } | null>(null);
     const [pending, setPending] = useState(false);
@@ -56,6 +70,11 @@ export function ArticleAssistant({ editor, providers, article, onApply, admin }:
     }
     async function ask() {
         if (!chosen || busy || !question.trim()) return;
+        if (field === 'body' && onRewrite && /^(write|rewrite|লিখুন|পুনর্লিখুন)[.!।]?$/i.test(question.trim())) {
+            reset();
+            await onRewrite();
+            return;
+        }
         const { from, to, $from, $to } = editor.state.selection;
         const body = editor.getText();
         const text =
@@ -87,9 +106,7 @@ export function ArticleAssistant({ editor, providers, article, onApply, admin }:
             .filter(Boolean)
             .join('\n')
             .slice(0, 10000);
-        const previous = latest
-            ? [latest.question, latest.reply, latest.replacement].filter(Boolean).join('\n').slice(0, 22000)
-            : null;
+        const previous = latest ? [latest.question, latest.reply].filter(Boolean).join('\n').slice(0, 2000) : null;
         setBusy(true);
         setError('');
         try {
@@ -173,7 +190,6 @@ export function ArticleAssistant({ editor, providers, article, onApply, admin }:
                                 setProvider(event.target.value);
                             }}
                         >
-                            {providers.length > 1 && <option value="">Select provider</option>}
                             {providers.map((p) => (
                                 <option key={p.id} value={p.id}>
                                     {p.name}
@@ -297,8 +313,8 @@ export function ArticleAssistant({ editor, providers, article, onApply, admin }:
                             </button>
                         )}
                         <p className="min-w-40 flex-1 text-xs text-neutral-500">
-                            Sends draft text and the last exchange to this provider. Token charges may apply. Verify
-                            before saving.
+                            {field === 'body' && onRewrite && '“Write” runs Rewrite & fill SEO. '}Sends draft text and
+                            recent chat context. Token charges may apply. Verify before saving.
                         </p>
                     </div>
                 </div>

@@ -31,6 +31,8 @@ pub struct Article {
     pub cover_image_url: Option<String>,
     pub cover_caption: Option<String>,
     pub source_name: Option<String>,
+    #[serde(skip)]
+    pub source_text: Option<String>,
     pub source_url: Option<String>,
     pub tags: Option<String>,
     pub meta_title: Option<String>,

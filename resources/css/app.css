@@ -694,3 +694,28 @@ button:disabled {
         padding-top: 10px;
     }
 }
+.desk .desk-row[data-selected='true'] {
+    box-shadow: inset 4px 0 #d51c2c;
+    background: color-mix(in srgb, #d51c2c 9%, var(--surface));
+}
+.article-prose blockquote:has(ul) {
+    margin: 1.5rem 0;
+    background: color-mix(in srgb, #d51c2c 5%, transparent);
+    border-inline-start: 4px solid #d51c2c;
+    padding: 1rem 1.3rem;
+    border-radius: 0 8px 8px 0;
+    font-style: normal;
+}
+.article-prose blockquote:has(ul) :is(p, ul) {
+    margin-block: 0.3rem;
+}
+.article-prose blockquote:has(ul) li::marker {
+    color: #d51c2c;
+}
+.article-prose p.is-editor-empty:first-child::before {
+    content: attr(data-placeholder);
+    color: #89909b;
+    pointer-events: none;
+    float: left;
+    height: 0;
+}

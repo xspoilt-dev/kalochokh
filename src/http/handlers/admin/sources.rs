@@ -1,7 +1,9 @@
+use crate::services::news_scrap::source_key;
 use laravel::head::{self, Head};
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::invalid;
 
 use crate::models::{AutomationMode, Category, NewsSource, NewsSourcePolicy, SourceType, User};
 
@@ -50,6 +52,9 @@ pub async fn store(
 ) -> laravel::Result<Redirect> {
     user.authorize(NewsSourcePolicy::manage, ()).await?;
 
+    if duplicate(&input.feed_url, None).await? {
+        invalid!(feed_url => "This feed already exists. Edit it in News feeds.");
+    }
     create!(NewsSource {
         name: input.name,
         feed_url: input.feed_url,
@@ -71,6 +76,9 @@ pub async fn update(
 ) -> laravel::Result<Redirect> {
     user.authorize(NewsSourcePolicy::manage, ()).await?;
 
+    if input.feed_url != source.feed_url && duplicate(&input.feed_url, Some(source.id)).await? {
+        invalid!(feed_url => "This URL belongs to another feed.");
+    }
     update!(source {
         name: input.name,
         feed_url: input.feed_url,
@@ -91,4 +99,13 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, source: NewsSourc
 
     inertia::flash("toast", "Feed deleted.")?;
     Ok(redirect!(index))
+}
+
+async fn duplicate(url: &str, except: Option<u64>) -> laravel::Result<bool> {
+    let key = source_key(url);
+    Ok(NewsSource::query()
+        .get()
+        .await?
+        .iter()
+        .any(|s| Some(s.id) != except && source_key(&s.feed_url) == key))
 }

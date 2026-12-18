@@ -214,7 +214,7 @@ async fn active_providers(user: &User) -> laravel::Result<Vec<serde_json::Value>
             .get()
             .await?
             .into_iter()
-            .map(|provider| serde_json::json!({"id": provider.id, "name": provider.name}))
+            .map(|provider| serde_json::json!({"id": provider.id, "name": provider.name, "max_tokens": provider.max_tokens}))
             .collect()
     } else {
         Vec::<serde_json::Value>::new()
@@ -319,6 +319,15 @@ pub async fn edit(Authenticated(user): Authenticated<User>, mut article: Article
     user.authorize(ArticlePolicy::update, &article).await?;
     head::merge(Head::new().title("Edit article").hidden_from_robots());
 
+    if crate::services::news_scrap::is_source_lead(&article) {
+        use crate::services::article_drafting::{formatted_body, source_facts};
+        article.summary.clear();
+        article.body.clear();
+        match source_facts(&article).await {
+            Ok(text) => article.body = formatted_body(&text),
+            Err(message) => article.draft_generation_error = Some(message),
+        }
+    }
     article.load((Article::category, Article::author)).await?;
 
     let categories = Category::query()

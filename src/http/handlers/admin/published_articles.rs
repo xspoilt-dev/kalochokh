@@ -8,6 +8,13 @@ use crate::models::{Article, ArticlePolicy, ArticleStatus, User};
 pub async fn store(Authenticated(user): Authenticated<User>, article: Article) -> laravel::Result<Redirect> {
     user.authorize(ArticlePolicy::publish, ()).await?;
 
+    if article.body.trim().is_empty() || crate::services::news_scrap::untouched_source(&article) {
+        inertia::flash(
+            "toast",
+            "Open the editor and save a report before publishing this import.",
+        )?;
+        return Ok(Redirect::to(format!("/cp/articles/{}/edit", article.id)));
+    }
     publish_article(article).await?;
     inertia::flash("toast", "Article published.")?;
 
