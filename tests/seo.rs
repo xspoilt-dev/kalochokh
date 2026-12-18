@@ -7,13 +7,14 @@ use laravel::time::{Dates, ToSpan};
 async fn sitemaps_distinguish_public_archive_and_recent_news(app: Application) -> laravel::Result<()> {
     let category = Category::factory().create().await?;
     let now = laravel::now();
+    let mut urls = Vec::new();
     for (slug, status, web, date) in [
         ("fresh", ArticleStatus::Published, true, now.minus(1.hours())),
         ("older", ArticleStatus::Published, true, now.minus(49.hours())),
         ("private-story", ArticleStatus::Published, false, now.minus(1.hours())),
         ("unpublished", ArticleStatus::Draft, true, now.minus(1.hours())),
     ] {
-        create!(Article {
+        let article = create!(Article {
             category_id: category.id,
             title: "A & B <test>",
             slug,
@@ -24,6 +25,7 @@ async fn sitemaps_distinguish_public_archive_and_recent_news(app: Application) -
             published_at: Some(date.timestamp())
         })
         .await?;
+        urls.push(format!("/news/{}</loc>", article.id));
     }
     app.get("/robots.txt")
         .await
@@ -34,19 +36,19 @@ async fn sitemaps_distinguish_public_archive_and_recent_news(app: Application) -
         .await
         .assert_ok()
         .assert_see("/category/")
-        .assert_see("/fresh")
-        .assert_see("/older")
+        .assert_see_html(&urls[0])
+        .assert_see_html(&urls[1])
         .assert_see("<lastmod>")
-        .assert_dont_see("private-story")
-        .assert_dont_see("unpublished");
+        .assert_dont_see_html(&urls[2])
+        .assert_dont_see_html(&urls[3]);
     app.get("/news-sitemap.xml")
         .await
         .assert_ok()
-        .assert_see("/fresh")
+        .assert_see_html(&urls[0])
         .assert_see_html("<news:title>A &amp; B &lt;test&gt;</news:title>")
-        .assert_dont_see("older")
-        .assert_dont_see("private-story")
-        .assert_dont_see("unpublished");
+        .assert_dont_see_html(&urls[1])
+        .assert_dont_see_html(&urls[2])
+        .assert_dont_see_html(&urls[3]);
     app.get("/sitemap.xml?page=0").await.assert_not_found();
     Ok(())
 }
@@ -67,19 +69,26 @@ async fn article_aliases_point_to_one_news_article(app: Application) -> laravel:
     })
     .await?;
     let canonical = format!(
-        "{}/news/{}/%E0%A6%A2%E0%A6%BE%E0%A6%95%E0%A6%BE",
+        "{}/news/{}",
         laravel::config().app.url.trim_end_matches('/'),
         article.id
     );
-    for suffix in ["", "/old-slug?ref=other"] {
+    for suffix in ["/%E0%A6%A2%E0%A6%BE%E0%A6%95%E0%A6%BE", "/old-slug?ref=other"] {
         app.get(format!("/news/{}{suffix}", article.id))
             .await
-            .assert_ok()
-            .assert_head()
-            .schema("NewsArticle")
-            .link("canonical", &canonical)
-            .meta("robots", "max-image-preview:large");
+            .assert_status(301)
+            .assert_header("location", &format!("/news/{}", article.id));
     }
+    app.get(format!("/news/{}", article.id))
+        .await
+        .assert_ok()
+        .assert_head()
+        .schema("NewsArticle")
+        .link("canonical", &canonical)
+        .meta("robots", "max-image-preview:large");
+    app.get("/rss.xml")
+        .await
+        .assert_see_html(&format!("<link>{canonical}</link>"));
     app.get("/sitemap.xml").await.assert_see(&canonical);
     Ok(())
 }

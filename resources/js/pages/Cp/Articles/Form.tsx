@@ -537,16 +537,10 @@ export default function ArticleForm({
                                     />
                                 </div>
                                 <div>
-                                    <label className="mb-1.5 block text-xs font-semibold text-neutral-600 dark:text-neutral-400">
-                                        URL slug (generated if blank)
-                                    </label>
-                                    <input
-                                        type="text"
-                                        value={form.data.slug}
-                                        onChange={(e) => form.setData('slug', e.target.value)}
-                                        placeholder="auto-generated-slug"
-                                        className="w-full rounded-xl border border-neutral-300 bg-white px-3.5 py-2 text-sm focus:border-[#E10600] focus:outline-none dark:border-neutral-700 dark:bg-neutral-900"
-                                    />
+                                    <p className="mb-1.5 text-xs font-semibold">Article link</p>
+                                    <p className="py-2 text-sm text-neutral-500">
+                                        {article ? articleUrl(article) : 'Assigned when you save the article.'}
+                                    </p>
                                 </div>
                             </div>
 
@@ -893,7 +887,7 @@ export default function ArticleForm({
                                     Search preview (approximate)
                                 </p>
                                 <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-400">
-                                    news › {article?.id ?? '…'} › {form.data.slug || 'article-slug'}
+                                    {article ? articleUrl(article) : '/news/…'}
                                 </p>
                                 <p className="mt-0.5 text-base font-semibold text-blue-700 dark:text-blue-400">
                                     {seoPreviewTitle} | কালোচোখ

@@ -144,7 +144,7 @@ async fn cp_admin_can_write_sanitize_html_publish_and_dispatch(app: Application)
         .await?;
     assert_eq!(dispatches.len(), 3);
 
-    app.get(format!("/news/{}/{}", article.id, article.slug))
+    app.get(format!("/news/{}", article.id))
         .await
         .assert_ok()
         .assert_inertia()

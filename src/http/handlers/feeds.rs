@@ -17,7 +17,7 @@ pub async fn rss() -> laravel::Result<Response> {
 
     let mut items_xml = String::new();
     for article in articles {
-        let url = escape_xml(&article_url(base, article.id, &article.slug));
+        let url = escape_xml(&article_url(base, article.id));
         let title = escape_xml(&article.title);
         let summary = escape_xml(&article.summary);
         items_xml.push_str(&format!(
@@ -38,8 +38,8 @@ fn segment(slug: &str) -> String {
         .replace('+', "%20")
 }
 
-pub(super) fn article_url(base: &str, id: u64, slug: &str) -> String {
-    format!("{base}/news/{id}/{}", segment(slug))
+pub(super) fn article_url(base: &str, id: u64) -> String {
+    format!("{base}/news/{id}")
 }
 
 pub async fn robots() -> laravel::Result<Response> {
@@ -65,7 +65,6 @@ pub async fn news_sitemap(Query(input): Query<SitemapQuery>) -> laravel::Result<
 #[derive(db::FromRow)]
 struct SitemapEntry {
     id: u64,
-    slug: String,
     title: String,
     updated_at: Timestamp,
     published_at: Option<Timestamp>,
@@ -104,7 +103,7 @@ async fn render_sitemap(page: Option<u64>, news: bool) -> laravel::Result<Respon
         return Err(laravel::abort(404));
     }
     let entries: Vec<SitemapEntry> = query
-        .select(["id", "slug", "title", "updated_at", "published_at"])
+        .select(["id", "title", "updated_at", "published_at"])
         .order_by(Article::id.asc())
         .for_page(page, per_page)
         .get()
@@ -130,7 +129,7 @@ async fn render_sitemap(page: Option<u64>, news: bool) -> laravel::Result<Respon
         String::new()
     };
     for entry in entries {
-        let loc = escape_xml(&article_url(base, entry.id, &entry.slug));
+        let loc = escape_xml(&article_url(base, entry.id));
         out.push_str(&format!("<url><loc>{loc}</loc><lastmod>{}</lastmod>", entry.updated_at));
         if news && let Some(date) = entry.published_at {
             let title = escape_xml(&entry.title);

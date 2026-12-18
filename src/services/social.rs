@@ -9,7 +9,7 @@ pub async fn dispatch_to_platform(article: &Article, platform: SocialPlatform) -
     let config = laravel::config();
     let cfg = config.section::<Automation>();
     let base_url = config.app.url.trim_end_matches('/');
-    let article_url = format!("{base_url}/news/{}/{}", article.id, article.slug);
+    let article_url = format!("{base_url}/news/{}", article.id);
     let caption = article
         .social_caption
         .as_deref()

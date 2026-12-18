@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { formatRelativeBanglaTime } from '../lib/bangla';
 import type { Article } from '../types/news';
 
-export function articleUrl(article: Pick<Article, 'id' | 'slug'>): string {
-    return `/news/${article.id}/${encodeURIComponent(article.slug)}`;
+export function articleUrl(article: Pick<Article, 'id'>): string {
+    return `/news/${article.id}`;
 }
 
 export function Cover({
@@ -31,7 +31,7 @@ export function Cover({
     );
 }
 
-type SavedStory = Pick<Article, 'id' | 'slug' | 'title'>;
+type SavedStory = Pick<Article, 'id' | 'title'>;
 export function useReadingList() {
     const [items, setItems] = useState<SavedStory[]>([]);
     const [error, setError] = useState(false);
@@ -51,10 +51,10 @@ export function useReadingList() {
             window.removeEventListener('reading-list', sync);
         };
     }, []);
-    function toggle({ id, title, slug }: SavedStory) {
+    function toggle({ id, title }: SavedStory) {
         const next = items.some((item) => item.id === id)
             ? items.filter((item) => item.id !== id)
-            : [{ id, title, slug }, ...items];
+            : [{ id, title }, ...items];
         try {
             localStorage.setItem('kalochokh_saved', JSON.stringify(next));
             window.dispatchEvent(new Event('reading-list'));

@@ -9,18 +9,6 @@ use serde_json::json;
 use crate::models::{Article, ArticleStatus, SiteSetting, User};
 
 pub async fn show(auth: Auth<User>, Params(id): Params<u64>, request: Request) -> laravel::Result<Page> {
-    render_article(request, auth, id).await
-}
-
-pub async fn show_with_slug(
-    auth: Auth<User>,
-    Params((id, _slug)): Params<(u64, String)>,
-    request: Request,
-) -> laravel::Result<Page> {
-    render_article(request, auth, id).await
-}
-
-async fn render_article(request: Request, auth: Auth<User>, id: u64) -> laravel::Result<Page> {
     let mut article = Article::query()
         .with((Article::category, Article::author))
         .find(id)
@@ -63,7 +51,7 @@ async fn render_article(request: Request, auth: Auth<User>, id: u64) -> laravel:
 
     let config = laravel::config();
     let base = config.app.url.trim_end_matches('/');
-    let canonical = article_url(base, article.id, &article.slug);
+    let canonical = article_url(base, article.id);
     let mut meta = Head::new()
         .canonical_url(&canonical)
         .title(seo_title)
@@ -132,4 +120,8 @@ async fn render_article(request: Request, auth: Auth<User>, id: u64) -> laravel:
             isPreview => !is_published,
         },
     ))
+}
+
+pub async fn show_with_slug(Params((id, _slug)): Params<(u64, String)>) -> Redirect {
+    Redirect::to(format!("/news/{id}")).permanent()
 }
