@@ -11,6 +11,7 @@ const LEAD_SUMMARY: &str = "Source lead — verify facts and write an original r
 
 #[derive(Serialize)]
 pub struct ScrapEntry {
+    pub image_url: Option<String>,
     pub title: String,
     pub link: String,
     pub article_id: Option<u64>,
@@ -31,6 +32,13 @@ pub async fn discover(source: &NewsSource, limit: usize) -> laravel::Result<Vec<
     let mut seen = std::collections::HashSet::new();
     Ok(entries
         .into_iter()
+        .map(|mut item| {
+            item.image_url = item
+                .image_url
+                .as_deref()
+                .and_then(|src| rss::image_link(&item.link, src));
+            item
+        })
         .filter(|entry| {
             rss::is_web_url(&entry.link) && !entry.title.trim().is_empty() && seen.insert(entry.link.clone())
         })
@@ -45,6 +53,7 @@ pub async fn preview(entries: &[FeedEntry]) -> laravel::Result<Vec<ScrapEntry>> 
             .first()
             .await?;
         result.push(ScrapEntry {
+            image_url: entry.image_url.clone(),
             title: entry.title.clone(),
             link: entry.link.clone(),
             article_id: existing.as_ref().map(|a| a.id),

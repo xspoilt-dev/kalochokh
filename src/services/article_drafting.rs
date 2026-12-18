@@ -33,9 +33,22 @@ pub struct ArticleDraft {
     pub social_caption: String,
 }
 
+pub struct SourceStory {
+    pub text: String,
+    pub image: Option<String>,
+}
+
 pub async fn source_facts(article: &Article) -> Result<String, String> {
+    Ok(source_story(article).await?.text)
+}
+
+pub async fn source_story(article: &Article) -> Result<SourceStory, String> {
+    use super::rss::image_link;
     if let Some(text) = article.source_text.as_deref().filter(|s| !s.trim().is_empty()) {
-        return Ok(plain_source(text));
+        return Ok(SourceStory {
+            text: plain_source(text),
+            image: article.cover_image_url.clone(),
+        });
     }
     let link = article
         .source_url
@@ -55,27 +68,55 @@ pub async fn source_facts(article: &Article) -> Result<String, String> {
         && let Ok(data) = response.json::<serde_json::Value>()
         && let Some(text) = data["data"]["text"].as_str().filter(|s| !s.trim().is_empty())
     {
-        return Ok(text.trim().to_owned());
+        return Ok(SourceStory {
+            text: text.trim().to_owned(),
+            image: data["data"]["imageUrl"].as_str().and_then(|src| image_link(link, src)),
+        });
     }
     let source = NewsSource::find(article.source_id.ok_or("Missing feed.")?)
         .await
         .map_err(|_| "Could not load source.")?
         .ok_or("Feed was removed.")?;
     let feed = url::Url::parse(&source.feed_url).map_err(|_| "Invalid feed URL.")?;
-    if url.scheme() != "https" || (!bbc && url.origin() != feed.origin()) {
-        return Err("Full text unavailable for this external link. Paste reporting into the editor.".into());
-    }
-    let response = client::get(link)
-        .timeout(Duration::from_secs(12))
-        .await
-        .map_err(|_| "Source timed out. Reload or paste the article.")?;
-    if !response.successful() {
-        return Err(format!(
-            "Source returned HTTP {}. Paste the full article below.",
-            response.status()
-        ));
-    }
-    let html = scraper::Html::parse_document(&response.text());
+    let (page, markup) = if !bbc && url.origin() != feed.origin() {
+        let (page, bytes) = super::source_download::download(link, 5 * 1024 * 1024)
+            .await
+            .map_err(|_| "Could not read the linked article. Paste the reporting below.")?;
+        (page, String::from_utf8_lossy(&bytes).into_owned())
+    } else {
+        if url.scheme() != "https" {
+            return Err("Article must use HTTPS. Paste reporting below.".into());
+        }
+        let response = client::get(link)
+            .timeout(Duration::from_secs(12))
+            .await
+            .map_err(|_| "Source timed out. Reload or paste the article.")?;
+        if !response.successful() {
+            return Err(format!(
+                "Source returned HTTP {}. Paste the full article below.",
+                response.status()
+            ));
+        }
+        (url, response.text().to_string())
+    };
+    let link = page.as_str();
+    let html = scraper::Html::parse_document(&markup);
+    let image = [
+        r#"meta[property="og:image"]"#,
+        r#"meta[name="twitter:image"]"#,
+        "article figure img",
+        "article img",
+    ]
+    .into_iter()
+    .find_map(|selector| {
+        html.select(&scraper::Selector::parse(selector).unwrap())
+            .find_map(|item| {
+                item.attr("content")
+                    .or_else(|| item.attr("data-src"))
+                    .or_else(|| item.attr("src"))
+                    .and_then(|src| image_link(link, src))
+            })
+    });
     for selector in [
         "[itemprop=articleBody] p",
         "article p",
@@ -93,7 +134,10 @@ pub async fn source_facts(article: &Article) -> Result<String, String> {
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>();
         if !parts.is_empty() {
-            return Ok(parts.join("\n\n"));
+            return Ok(SourceStory {
+                text: parts.join("\n\n"),
+                image,
+            });
         }
     }
     Err("No article paragraphs found. Open the source and paste the text below.".into())

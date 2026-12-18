@@ -320,11 +320,14 @@ pub async fn edit(Authenticated(user): Authenticated<User>, mut article: Article
     head::merge(Head::new().title("Edit article").hidden_from_robots());
 
     if crate::services::news_scrap::is_source_lead(&article) {
-        use crate::services::article_drafting::{formatted_body, source_facts};
+        use crate::services::article_drafting::{formatted_body, source_story};
         article.summary.clear();
         article.body.clear();
-        match source_facts(&article).await {
-            Ok(text) => article.body = formatted_body(&text),
+        match source_story(&article).await {
+            Ok(story) => {
+                article.body = formatted_body(&story.text);
+                article.cover_image_url = article.cover_image_url.or(story.image);
+            }
             Err(message) => article.draft_generation_error = Some(message),
         }
     }

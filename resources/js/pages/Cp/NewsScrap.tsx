@@ -5,7 +5,14 @@ import { CpLayout, useStaff } from '../../layouts/CpLayout';
 import { useDialogs } from '../../components/Dialogs';
 import type { NewsSource } from '../../types/news';
 
-type Entry = { article_id: number | null; title: string; link: string; imported: boolean; can_generate: boolean };
+type Entry = {
+    image_url: string | null;
+    article_id: number | null;
+    title: string;
+    link: string;
+    imported: boolean;
+    can_generate: boolean;
+};
 type Mode = 'single' | 'bulk' | 'all';
 
 export default function NewsScrap({
@@ -72,7 +79,14 @@ export default function NewsScrap({
     }
 
     return (
-        <CpLayout title="Import news">
+        <CpLayout
+            title="Import news"
+            actions={
+                <Link className="cp-btn" href="/cp/sources">
+                    Manage RSS &amp; sources
+                </Link>
+            }
+        >
             <div className="space-y-5">
                 <section className="rounded-xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#14161D]">
                     <h2 className="text-lg font-bold">Scan a news source</h2>
@@ -181,6 +195,16 @@ export default function NewsScrap({
                                                           : selected.filter((link) => link !== entry.link),
                                                 )
                                             }
+                                        />
+                                    )}
+                                    {entry.image_url && (
+                                        <img
+                                            src={entry.image_url}
+                                            alt=""
+                                            loading="lazy"
+                                            referrerPolicy="no-referrer"
+                                            className="hidden h-14 w-20 rounded-md object-cover sm:block"
+                                            onError={(e) => e.currentTarget.removeAttribute('src')}
                                         />
                                     )}
                                     <span className="min-w-0 flex-1">

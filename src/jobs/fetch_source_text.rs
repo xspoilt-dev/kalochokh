@@ -1,5 +1,5 @@
 use crate::models::Article;
-use crate::services::{article_drafting::source_facts, news_scrap::is_source_lead};
+use crate::services::{article_drafting::source_story, news_scrap::is_source_lead};
 use laravel::model::update;
 use laravel::queue::{Queueable, job};
 
@@ -18,7 +18,7 @@ impl FetchSourceText {
             return Ok(());
         }
         // The editor retries missing text on demand if the source was unavailable.
-        if let Ok(text) = source_facts(&article).await
+        if let Ok(story) = source_story(&article).await
             && let Some(mut current) = Article::find(self.article_id).await?
             && current.source_url == article.source_url
             && current.draft_generation_status.is_none()
@@ -26,7 +26,8 @@ impl FetchSourceText {
             && is_source_lead(&current)
         {
             update!(current {
-                source_text: Some(text)
+                source_text: Some(story.text),
+                cover_image_url: current.cover_image_url.clone().or(story.image)
             })
             .await?;
         }

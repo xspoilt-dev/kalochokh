@@ -43,6 +43,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/articles/{article}/publish", admin::published_articles::destroy);
             route.post("/articles/{article}/dispatch", admin::article_dispatches::store);
             route.post("/articles/{article}/editorial-brief", admin::editorial_briefs::store);
+            route.post("/articles/{article}/source-image", admin::source_images::store);
             route.post("/articles/{article}/draft", admin::article_drafts::store);
 
             route.get("/categories", admin::categories::index);

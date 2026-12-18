@@ -1,6 +1,6 @@
 use laravel::http::client;
 
-use crate::support::slug::strip_html_tags;
+use roxmltree::Node;
 
 #[derive(Debug, Clone)]
 pub struct FeedEntry {
@@ -13,6 +13,11 @@ pub struct FeedEntry {
 
 pub async fn fetch_rss_entries(feed_url: &str, limit: usize) -> laravel::Result<Vec<FeedEntry>> {
     let response = client::get(feed_url)
+        .timeout(std::time::Duration::from_secs(18))
+        .header(
+            "accept",
+            "application/rss+xml, application/atom+xml, application/xml, text/xml, */*",
+        )
         .header("user-agent", "KalochokhNewsBot/1.0 (+https://kalochokh.com)")
         .await?;
 
@@ -20,7 +25,8 @@ pub async fn fetch_rss_entries(feed_url: &str, limit: usize) -> laravel::Result<
         return Err(std::io::Error::other(format!("Feed responded with HTTP {}", response.status())).into());
     }
 
-    Ok(parse_feed_xml(&response.text(), limit))
+    let base = url::Url::parse(feed_url)?;
+    Ok(parse_xml(&response.text(), Some(&base), limit)?)
 }
 
 pub async fn fetch_web_entries(page_url: &str, limit: usize) -> laravel::Result<Vec<FeedEntry>> {
@@ -43,6 +49,7 @@ pub fn parse_heading_links(base: &url::Url, html: &str, limit: usize) -> Vec<Fee
 
     let document = Html::parse_document(html);
     let selector = Selector::parse("h2 a[href], h3 a[href], a[href]:has(h2), a[href]:has(h3)").unwrap();
+    let image_selector = Selector::parse("img").unwrap();
     let mut seen = HashSet::new();
     let mut entries = Vec::new();
     for anchor in document.select(&selector) {
@@ -72,10 +79,24 @@ pub fn parse_heading_links(base: &url::Url, html: &str, limit: usize) -> Vec<Fee
             link: link.to_string(),
             full_text: None,
             summary: String::new(),
-            image_url: None,
+            image_url: anchor
+                .select(&image_selector)
+                .next()
+                .and_then(|img| img.attr("data-src").or_else(|| img.attr("src")))
+                .and_then(|src| image_link(link.as_str(), src)),
         });
     }
     entries
+}
+
+pub fn image_link(base: &str, path: &str) -> Option<String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return None;
+    }
+    let url = url::Url::parse(base).ok()?.join(path).ok()?;
+    (url.scheme() == "https" && url.username().is_empty() && url.password().is_none() && url.as_str().len() <= 500)
+        .then(|| url.to_string())
 }
 
 pub fn is_web_url(url: &str) -> bool {
@@ -131,7 +152,7 @@ struct ApiEntry {
     description: Option<String>,
     text: Option<serde_json::Value>,
     content: Option<serde_json::Value>,
-    #[serde(default, rename = "imageUrl")]
+    #[serde(default, rename = "imageUrl", alias = "image_url")]
     image_url: Option<String>,
 }
 
@@ -194,93 +215,111 @@ fn api_endpoint(url: &str) -> laravel::Result<url::Url> {
 }
 
 pub fn parse_feed_xml(xml: &str, limit: usize) -> Vec<FeedEntry> {
-    let mut entries = Vec::new();
-    let tag = if xml.contains("<item") { "item" } else { "entry" };
-    let open_tag = format!("<{tag}");
-    let close_tag = format!("</{tag}>");
+    parse_xml(xml, None, limit).unwrap_or_default()
+}
 
-    let mut rest = xml;
-    while let Some(start) = rest.find(&open_tag) {
-        rest = &rest[start..];
-        let Some(end) = rest.find(&close_tag) else {
-            break;
-        };
-        let block = &rest[..end + close_tag.len()];
-        rest = &rest[end + close_tag.len()..];
-
-        let title = extract_tag(block, "title").unwrap_or_default();
-        let link = extract_link(block).unwrap_or_default();
-        let summary = extract_tag(block, "description")
-            .or_else(|| extract_tag(block, "summary"))
-            .unwrap_or_default();
-        let image_url = extract_attr(block, "media:content", "url").or_else(|| extract_attr(block, "enclosure", "url"));
-
-        if !title.is_empty() && !link.is_empty() {
-            entries.push(FeedEntry {
-                title: decode_xml_entities(&strip_html_tags(&title)),
-                link: link.trim().to_string(),
-                full_text: extract_tag(block, "content:encoded").or_else(|| extract_tag(block, "content")),
-                summary: decode_xml_entities(&strip_html_tags(&summary)),
-                image_url,
-            });
-        }
-
-        if entries.len() >= limit {
-            break;
-        }
+fn parse_xml(xml: &str, base: Option<&url::Url>, limit: usize) -> std::io::Result<Vec<FeedEntry>> {
+    let xml = xml.trim_start_matches('\u{feff}').trim_start();
+    let doc = roxmltree::Document::parse(xml).map_err(std::io::Error::other)?;
+    if !matches!(doc.root_element().tag_name().name(), "rss" | "feed" | "RDF" | "channel") {
+        return Err(std::io::Error::other("URL did not return RSS or Atom"));
     }
-
-    entries
+    Ok(doc
+        .descendants()
+        .filter(|n| matches!(n.tag_name().name(), "item" | "entry"))
+        .filter_map(|item| parse_item(item, base))
+        .take(limit)
+        .collect())
 }
 
-fn extract_tag(block: &str, tag: &str) -> Option<String> {
-    let open = format!("<{tag}");
-    let close = format!("</{tag}>");
-    let start = block.find(&open)?;
-    let after_open = &block[start + open.len()..];
-    let gt = after_open.find('>')?;
-    let inner_start = &after_open[gt + 1..];
-    let end = inner_start.find(&close)?;
-    let raw = inner_start[..end].trim();
-
-    let cleaned = raw
-        .strip_prefix("<![CDATA[")
-        .and_then(|s| s.strip_suffix("]]>"))
-        .unwrap_or(raw);
-
-    Some(cleaned.trim().to_string())
-}
-
-fn extract_link(block: &str) -> Option<String> {
-    if let Some(text_link) = extract_tag(block, "link")
-        && !text_link.is_empty()
-    {
-        return Some(text_link);
+fn resolve(node: Node<'_, '_>, base: Option<&url::Url>, value: &str) -> Option<String> {
+    if value.trim().is_empty() {
+        return None;
     }
-    extract_attr(block, "link", "href")
+    let mut base = base.cloned();
+    let bases = node
+        .ancestors()
+        .filter_map(|n| n.attribute(("http://www.w3.org/XML/1998/namespace", "base")))
+        .collect::<Vec<_>>();
+    for part in bases.into_iter().rev() {
+        base = url::Url::options().base_url(base.as_ref()).parse(part).ok();
+    }
+    let link = url::Url::options().base_url(base.as_ref()).parse(value.trim()).ok()?;
+    (matches!(link.scheme(), "http" | "https") && link.username().is_empty() && link.password().is_none())
+        .then(|| link.to_string())
 }
 
-fn extract_attr(block: &str, tag: &str, attr: &str) -> Option<String> {
-    let marker = format!("<{tag}");
-    let start = block.find(&marker)?;
-    let fragment = &block[start..];
-    let end = fragment.find('>')?;
-    let tag_slice = &fragment[..end];
-    let needle = format!("{attr}=\"");
-    let attr_start = tag_slice.find(&needle)? + needle.len();
-    let rest = &tag_slice[attr_start..];
-    let attr_end = rest.find('"')?;
-    Some(rest[..attr_end].to_string())
+fn markup(node: Node<'_, '_>) -> String {
+    node.children()
+        .map(|child| {
+            if child.is_element() {
+                &node.document().input_text()[child.range()]
+            } else {
+                child.text().unwrap_or("")
+            }
+        })
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
-fn decode_xml_entities(input: &str) -> String {
-    input
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&apos;", "'")
+fn parse_item(item: Node<'_, '_>, base: Option<&url::Url>) -> Option<FeedEntry> {
+    let field = |name: &str| item.children().find(|n| n.tag_name().name() == name);
+    let text = |name: &str| field(name).map(markup).filter(|s| !s.is_empty());
+    let clean = |raw: String| {
+        scraper::Html::parse_fragment(&raw)
+            .root_element()
+            .text()
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    };
+    let title = clean(text("title")?);
+    if title.is_empty() {
+        return None;
+    }
+    let link = item
+        .children()
+        .filter(|n| n.tag_name().name() == "link" && n.attribute("rel").unwrap_or("alternate") == "alternate")
+        .find_map(|n| resolve(n, base, n.attribute("href").or_else(|| n.text())?))
+        .or_else(|| {
+            field("guid")
+                .filter(|n| n.attribute("isPermaLink") != Some("false"))
+                .and_then(|n| resolve(n, base, n.text().filter(|s| is_web_url(s))?))
+        })?;
+    let summary = text("description").or_else(|| text("summary")).unwrap_or_default();
+    let full_text = text("encoded").or_else(|| {
+        item.children()
+            .find(|n| n.tag_name().name() == "content" && n.attribute("url").is_none() && n.attribute("src").is_none())
+            .map(markup)
+            .filter(|s| !s.is_empty())
+    });
+    let image_url = item
+        .descendants()
+        .filter(|n| {
+            matches!(n.tag_name().name(), "content" | "thumbnail" | "enclosure")
+                || n.attribute("rel") == Some("enclosure")
+        })
+        .filter(|n| {
+            n.attribute("medium").is_none_or(|m| m == "image")
+                && n.attribute("type").is_none_or(|t| t.starts_with("image/"))
+        })
+        .find_map(|n| resolve(n, base, n.attribute("url").or_else(|| n.attribute("href"))?))
+        .or_else(|| {
+            full_text.iter().chain(std::iter::once(&summary)).find_map(|raw| {
+                let html = scraper::Html::parse_fragment(raw);
+                html.select(&scraper::Selector::parse("img").unwrap())
+                    .find_map(|img| image_link(&link, img.attr("data-src").or_else(|| img.attr("src"))?))
+            })
+        });
+    let full_text = full_text.filter(|s| !clean(s.clone()).is_empty());
+    Some(FeedEntry {
+        title,
+        link,
+        summary: clean(summary),
+        full_text,
+        image_url,
+    })
 }
 
 #[cfg(test)]

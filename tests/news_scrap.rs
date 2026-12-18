@@ -352,3 +352,69 @@ async fn openrouter_only_retries_rejected_options(_app: Application) -> laravel:
     http.assert_sent_count(6);
     Ok(())
 }
+#[laravel::test]
+async fn rss_and_atom_resolve_article_and_cover_links(_app: Application) -> laravel::Result<()> {
+    let _http=client::fake().with("news.test/atom",r#"<feed xmlns="http://www.w3.org/2005/Atom" xml:base="/news/"><entry>
+    <title>Earth &amp; Sky</title><link rel='self' href='wrong'/><link rel='alternate' href='story?a=1&amp;b=2'/>
+    <content type="html">&lt;p&gt;Full copy&lt;/p&gt;&lt;img src='/photo.jpg'/&gt;</content></entry></feed>"#)
+    .with("news.test/rss",r#"<rss xmlns:media="http://search.yahoo.com/mrss/" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item>
+    <title>Story</title><link>/report</link><media:content type="video/mp4" url="movie.mp4"/><media:thumbnail url="//cdn.test/photo.jpg"/>
+    <content:encoded><![CDATA[<p>Report</p>]]></content:encoded></item></channel></rss>"#);
+    let atom = rss::fetch_rss_entries("https://news.test/atom", 5).await?;
+    assert_eq!(atom[0].link, "https://news.test/news/story?a=1&b=2");
+    assert_eq!(atom[0].image_url.as_deref(), Some("https://news.test/photo.jpg"));
+    assert!(atom[0].full_text.as_ref().unwrap().contains("Full copy"));
+    let items = rss::fetch_rss_entries("https://news.test/rss", 5).await?;
+    assert_eq!(items[0].link, "https://news.test/report");
+    assert_eq!(items[0].image_url.as_deref(), Some("https://cdn.test/photo.jpg"));
+    assert_eq!(items[0].full_text.as_deref(), Some("<p>Report</p>"));
+    let category = Category::factory().create().await?;
+    let mut source = create!(NewsSource {
+        name: "Syndication",
+        feed_url: "https://news.test/rss",
+        source_type: SourceType::Rss,
+        default_category_id: Some(category.id),
+        is_active: true
+    })
+    .await?;
+    app::services::news_scrap::import(&mut source, items, None).await?;
+    let article = Article::query()
+        .filter(Article::source_id.eq(source.id))
+        .first()
+        .await?
+        .unwrap();
+    assert_eq!(article.cover_image_url.as_deref(), Some("https://cdn.test/photo.jpg"));
+    assert_eq!(
+        app::services::article_drafting::source_facts(&article).await.unwrap(),
+        "Report"
+    );
+    Ok(())
+}
+
+#[laravel::test]
+#[ignore = "Uses the live BBC feed and image CDN"]
+async fn live_rss_image_to_media(app: Application) -> laravel::Result<()> {
+    let _disk = laravel::storage::fake("public")?;
+    let user = User::factory().admin().create().await?;
+    let category = Category::factory().create().await?;
+    let items = rss::fetch_rss_entries("https://feeds.bbci.co.uk/news/world/rss.xml", 10).await?;
+    let item = items.into_iter().find(|i| i.image_url.is_some()).unwrap();
+    let article = create!(Article {
+        category_id: category.id,
+        title: item.title,
+        slug: "news-image",
+        summary: "Story",
+        body: "Copy",
+        cover_image_url: item.image_url,
+        source_url: Some(item.link),
+        status: ArticleStatus::PendingReview
+    })
+    .await?;
+    app.post(format!("/cp/articles/{}/source-image", article.id))
+        .acting_as(&user)
+        .await
+        .assert_ok();
+    let asset = app::models::MediaAsset::query().first().await?.expect("saved image");
+    assert!(asset.size_bytes > 0 && asset.url.contains("covers/"));
+    Ok(())
+}

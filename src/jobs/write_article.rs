@@ -33,8 +33,9 @@ impl WriteArticle {
             return Ok(());
         }
         match result {
-            Ok(draft) => {
+            Ok((draft, image)) => {
                 update!(current {
+                    cover_image_url: current.cover_image_url.clone().or(image),
                     title: draft.title,
                     summary: draft.summary,
                     body: draft.body,
@@ -60,17 +61,18 @@ impl WriteArticle {
     }
 }
 
-async fn generate(article: &Article, provider_id: u64) -> Result<ArticleDraft, String> {
+async fn generate(article: &Article, provider_id: u64) -> Result<(ArticleDraft, Option<String>), String> {
     let provider = LlmProvider::find(provider_id)
         .await
         .map_err(|_| "Could not load provider.")?
         .ok_or("Selected provider no longer exists.")?;
-    let facts = article_drafting::source_facts(article).await?;
+    let facts = article_drafting::source_story(article).await?;
     article_drafting::write(
         &provider,
         &article.title,
         article.source_name.as_deref().unwrap_or("Source"),
-        &facts,
+        &facts.text,
     )
     .await
+    .map(|draft| (draft, facts.image))
 }

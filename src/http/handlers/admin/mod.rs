@@ -20,3 +20,4 @@ pub mod uploads;
 pub mod users;
 
 pub mod front_page;
+pub mod source_images;

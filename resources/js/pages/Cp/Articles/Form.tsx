@@ -207,6 +207,31 @@ export default function ArticleForm({
         void submitWithStatus(form.data.status);
     };
 
+    const cover = form.data.cover_image_url.trim();
+    const localCover =
+        /^(?:https?:\/\/[^/]+)?\/storage\//i.test(cover) &&
+        (cover.startsWith('/') || (typeof window !== 'undefined' && cover.startsWith(window.location.origin + '/')));
+    async function copySourceImage() {
+        if (!article || uploading) return;
+        setUploading(true);
+        setUploadError(null);
+        try {
+            const response = await fetch('/cp/articles/' + article.id + '/source-image', {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'X-XSRF-TOKEN': getXsrfToken() },
+            });
+            if (!response.ok) throw new Error('Unable to save this image to Media.');
+            const result = (await response.json()) as { url?: string; error?: string };
+            const url = result.url;
+            if (!url) throw new Error(result.error ?? 'No image was saved.');
+            form.setData((data) => (data.cover_image_url.trim() === cover ? { ...data, cover_image_url: url } : data));
+        } catch (error) {
+            setUploadError(error instanceof Error ? error.message : 'Image import failed.');
+        } finally {
+            setUploading(false);
+        }
+    }
+
     const handleFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) {
@@ -699,6 +724,41 @@ export default function ArticleForm({
                             )}
                         </div>
 
+                        {cover && (localCover || /^https?:\/\//i.test(cover)) && (
+                            <div className="mb-4 flex flex-wrap items-center gap-4">
+                                <img
+                                    src={cover}
+                                    alt="Cover preview"
+                                    referrerPolicy="no-referrer"
+                                    className="w-44 aspect-video rounded-lg object-cover bg-neutral-100"
+                                />
+                                <div className="flex-1 space-y-2 text-sm">
+                                    {localCover ? (
+                                        <a download className="cp-btn" href={cover}>
+                                            Download image
+                                        </a>
+                                    ) : (
+                                        article?.source_url &&
+                                        cover === article.cover_image_url && (
+                                            <>
+                                                <button
+                                                    type="button"
+                                                    className="cp-btn"
+                                                    disabled={uploading || draftLoading || form.processing}
+                                                    onClick={copySourceImage}
+                                                >
+                                                    Save to Media & use as cover
+                                                </button>
+                                                <p className="text-xs text-neutral-500">
+                                                    Check reuse rights and add the photo credit. Save the article to
+                                                    keep the local cover.
+                                                </p>
+                                            </>
+                                        )
+                                    )}
+                                </div>
+                            </div>
+                        )}
                         {mediaPickerOpen && mediaAssets.length > 0 && (
                             <div className="mb-4 grid grid-cols-3 gap-2.5 rounded-xl border border-neutral-200 bg-neutral-50 p-3 sm:grid-cols-6 dark:border-neutral-800 dark:bg-neutral-900">
                                 {mediaAssets.map((asset) => (
@@ -731,7 +791,10 @@ export default function ArticleForm({
                                     Image URL
                                 </label>
                                 <input
-                                    type="url"
+                                    type="text"
+                                    inputMode="url"
+                                    pattern="(https?://.+|/storage/.+)"
+                                    title="Use a web address or a local Media URL"
                                     value={form.data.cover_image_url}
                                     onChange={(e) => form.setData('cover_image_url', e.target.value)}
                                     placeholder="https://..."

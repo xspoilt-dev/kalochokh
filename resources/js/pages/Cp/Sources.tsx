@@ -62,7 +62,10 @@ export default function Sources({ sources, categories }: { sources: NewsSource[]
                 {showForm && (
                     <EditorDialog label={editing ? 'Edit feed' : 'Add feed'} onClose={closeForm}>
                         <h2 className="mb-1 font-display text-lg font-bold">{editing ? 'Edit feed' : 'New feed'}</h2>
-                        <p className="mb-4 text-xs text-neutral-500">Import articles from an RSS or API feed.</p>
+                        <p className="mb-4 text-xs text-neutral-500">
+                            Paste a direct RSS or Atom feed URL. After saving, choose Scan source to preview articles
+                            and images.
+                        </p>
 
                         <div className="mb-4 flex flex-wrap gap-3">
                             <button
