@@ -310,3 +310,45 @@ async fn partial_provider_output_is_not_applied(_app: Application) -> laravel::R
     http.assert_sent_count(1);
     Ok(())
 }
+#[laravel::test]
+async fn openrouter_only_retries_rejected_options(_app: Application) -> laravel::Result<()> {
+    let provider = create!(LlmProvider {
+        name: "Router",
+        base_url: "https://openrouter.ai",
+        api_key: laravel::crypt::encrypt_string("secret-key")?,
+        model: " vendor/model ",
+        reasoning_enabled: false,
+        json_mode: true,
+        max_tokens: 4096,
+        is_active: true
+    })
+    .await?;
+    let http=client::fake().with("openrouter.ai/api/v1/chat/completions",client::sequence()
+        .push(client::response().status(400).json(json!({"error":{"message":"Provider returned error","metadata":{"raw":r#"{"error":{"message":"Reasoning cannot be disabled"}}"#}}})))
+        .push(json!({"choices":[{"message":{"content":"done"}}]}))
+        .push(client::response().status(422).json(json!({"error":{"message":"response_format not supported"}})))
+        .push(json!({"choices":[{"message":{"content":"ok"}}]}))
+        .push(client::response().status(400).json(json!({"error":{"message":"Invalid model for secret-key"}})))
+        .push(json!({"error":{"message":"Rate limited","code":429}})));
+    for expected in ["done", "ok"] {
+        assert_eq!(
+            app::services::llm::complete(&provider, json!([])).await.unwrap(),
+            expected
+        );
+    }
+    http.assert_sent(|r| {
+        r.data()["reasoning"].is_null() && r.data()["model"] == "vendor/model" && r.data()["max_tokens"] == 4096
+    });
+    http.assert_sent(|r| r.data()["response_format"].is_null() && r.data()["reasoning"]["enabled"] == false);
+    for expected in [
+        "OpenRouter (400): Invalid model for [redacted]",
+        "OpenRouter (429): Rate limited",
+    ] {
+        assert_eq!(
+            app::services::llm::complete(&provider, json!([])).await.unwrap_err(),
+            expected
+        );
+    }
+    http.assert_sent_count(6);
+    Ok(())
+}

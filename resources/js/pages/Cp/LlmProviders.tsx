@@ -47,6 +47,33 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
     return (
         <form onSubmit={submit} className="space-y-4">
             <h2 className="text-lg font-bold">{provider ? 'Edit provider' : 'Add provider'}</h2>
+            {!provider && (
+                <div className="flex flex-wrap gap-2">
+                    {['OpenRouter', 'OpenAI'].map((name) => (
+                        <button
+                            type="button"
+                            key={name}
+                            className="cp-btn"
+                            onClick={() =>
+                                form.setData((data) => ({
+                                    ...data,
+                                    name,
+                                    base_url:
+                                        name === 'OpenRouter'
+                                            ? 'https://openrouter.ai/api/v1'
+                                            : 'https://api.openai.com/v1',
+                                    api_key: '',
+                                    model: '',
+                                    json_mode: false,
+                                    reasoning_enabled: false,
+                                }))
+                            }
+                        >
+                            Use {name}
+                        </button>
+                    ))}
+                </div>
+            )}
             <label className="block text-sm font-semibold">
                 Display name
                 <input
@@ -65,7 +92,9 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
                     value={form.data.base_url}
                     onChange={(e) => form.setData('base_url', e.target.value)}
                 />
-                <span className="text-xs font-normal text-neutral-500">Include the API version, for example /v1.</span>
+                <span className="text-xs font-normal text-neutral-500">
+                    OpenRouter uses https://openrouter.ai/api/v1
+                </span>
             </label>
             <label className="block text-sm font-semibold">
                 API key
@@ -85,7 +114,11 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
                     className={field}
                     required
                     value={form.data.model}
-                    placeholder="Model ID from your provider"
+                    placeholder={
+                        form.data.base_url.includes('openrouter.ai')
+                            ? 'publisher/model-id'
+                            : 'Model ID from your provider'
+                    }
                     onChange={(e) => form.setData('model', e.target.value)}
                 />
             </label>
@@ -156,8 +189,8 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
                 Provider enabled
             </label>
             <p className="text-xs text-neutral-500">
-                Enable reasoning and JSON only when supported by your model. OpenRouter receives an explicit off
-                setting. Some models require reasoning.
+                Enable reasoning and JSON only when supported by your model. If OpenRouter rejects a reasoning or JSON
+                option, the app can retry once using the model default. Required reasoning can consume output tokens.
             </p>
             {Object.entries(form.errors).map(([key, message]) => (
                 <p role="alert" key={key} className="text-sm text-red-600">
