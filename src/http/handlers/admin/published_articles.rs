@@ -2,7 +2,7 @@ use laravel::inertia;
 use laravel::model::update;
 use laravel::prelude::*;
 
-use crate::actions::publish_article;
+use crate::actions::publish_to_web;
 use crate::models::{Article, ArticlePolicy, ArticleStatus, User};
 
 pub async fn store(Authenticated(user): Authenticated<User>, article: Article) -> laravel::Result<Redirect> {
@@ -15,7 +15,7 @@ pub async fn store(Authenticated(user): Authenticated<User>, article: Article) -
         )?;
         return Ok(Redirect::to(format!("/cp/articles/{}/edit", article.id)));
     }
-    publish_article(article).await?;
+    publish_to_web(article).await?;
     inertia::flash("toast", "Article published.")?;
 
     Ok(Redirect::back())

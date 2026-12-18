@@ -40,7 +40,7 @@ function StoryRows({ articles, review = false }: { articles: Article[]; review?:
                         if (
                             await dialogs.confirm({
                                 title: 'Publish article?',
-                                description: 'This article will be shared on its selected channels.',
+                                description: 'Publish on the website and share on any selected social channels.',
                                 confirmLabel: 'Publish',
                             })
                         )
@@ -51,7 +51,9 @@ function StoryRows({ articles, review = false }: { articles: Article[]; review?:
                     Publish
                 </button>
             ) : (
-                <span className={'state ' + a.status}>{statuses[a.status]}</span>
+                <span className={'state ' + a.status}>
+                    {a.status === 'published' && !a.publish_web ? 'Website off' : statuses[a.status]}
+                </span>
             )}
         </div>
     ));

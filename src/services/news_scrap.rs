@@ -138,6 +138,7 @@ pub async fn import(
             is_ai_assisted: false,
             draft_generation_status: provider_id.map(|_| "queued".to_string()),
             publish_web: false,
+            publish_telegram: false,
         })
         .await?;
         if let Some(provider_id) = provider_id {

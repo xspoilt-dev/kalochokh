@@ -12,9 +12,9 @@ interface Props {
 export default function Error({ error }: Props) {
     const banglaMessage =
         error.status === 404
-            ? 'দুঃখিত, আপনি যে সংবাদ বা পাতাটি খুঁজছেন তা পাওয়া যায়নি।'
+            ? 'আপনি যে পাতাটি খুঁজছেন তা পাওয়া যায়নি।'
             : error.status === 403
-              ? 'এই পাতায় প্রবেশের অনুমতি আপনার নেই।'
+              ? 'এই পাতা দেখার অনুমতি আপনার নেই।'
               : error.message;
 
     return (
@@ -29,7 +29,7 @@ export default function Error({ error }: Props) {
                     href="/"
                     className="mt-6 inline-block rounded-xl bg-[#0D0E12] px-5 py-2.5 text-xs font-bold text-white hover:bg-[#E10600] dark:bg-white dark:text-black dark:hover:bg-[#E10600] dark:hover:text-white"
                 >
-                    প্রচ্ছদে ফিরে যান
+                    প্রথম পাতায় ফিরুন
                 </Link>
             </div>
         </div>

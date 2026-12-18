@@ -172,7 +172,9 @@ async fn editors_can_import_selected_and_all_discovered_leads(app: Application) 
     assert!(
         articles
             .iter()
-            .all(|article| article.status == ArticleStatus::PendingReview && !article.publish_web)
+            .all(|article| article.status == ArticleStatus::PendingReview
+                && !article.publish_web
+                && !article.publish_telegram)
     );
     Ok(())
 }

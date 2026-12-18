@@ -10,7 +10,7 @@ export function StoryList({ articles }: { articles: Paginated<Article> }) {
                 {articles.data.map((item) => (
                     <ArticleCard key={item.id} article={item} variant="row" />
                 ))}
-                {!articles.data.length && <p className="py-16 text-center text-lg">কোনো সংবাদ পাওয়া যায়নি।</p>}
+                {!articles.data.length && <p className="py-16 text-center text-lg">কোনো খবর পাওয়া যায়নি।</p>}
             </div>
             {articles.last_page > 1 && (
                 <nav aria-label="পৃষ্ঠা" className="flex items-center justify-center gap-5 border-t py-6">

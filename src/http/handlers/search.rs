@@ -18,7 +18,7 @@ pub async fn index(Query(filters): Query<SearchQuery>) -> laravel::Result<Page> 
         Head::new()
             .robots([Robots::NoIndex, Robots::Follow])
             .title(if q.is_empty() {
-                "সংবাদ আর্কাইভ".to_string()
+                "সব খবর".to_string()
             } else {
                 format!("খুঁজুন: {q}")
             }),

@@ -22,7 +22,7 @@ pub async fn store(
         return Ok(Json(json!({"error": "Provider not found."})));
     };
     let messages = json!([
-        {"role": "system", "content": "You are a newsroom research assistant. Suggest concise reporting questions and verification steps in Bangla. Do not invent facts. Return a JSON object with a brief field containing plain text."},
+        {"role": "system", "content": "You are a newsroom research assistant. Suggest concise reporting questions and verification steps in simple, everyday Bangla. Use short sentences and familiar words. Do not invent facts. Return a JSON object with a brief field containing plain text."},
         {"role": "user", "content": format!("Headline for investigation: {}", article.title)}
     ]);
     match llm::complete(&provider, messages).await {

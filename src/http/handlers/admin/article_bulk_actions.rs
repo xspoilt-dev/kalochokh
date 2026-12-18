@@ -3,7 +3,7 @@ use laravel::model::update;
 use laravel::prelude::*;
 use laravel::validation::invalid;
 
-use crate::actions::publish_article;
+use crate::actions::publish_to_web;
 use crate::models::{Article, ArticlePolicy, ArticleStatus, User};
 
 #[laravel::input]
@@ -55,7 +55,7 @@ pub async fn store(
                 invalid!(ids => "Selection includes unfinished imports. Save a report for each before publishing.");
             }
             for article in articles {
-                publish_article(article).await?;
+                publish_to_web(article).await?;
             }
             inertia::flash("toast", format!("Published {count} selected."))?;
         }

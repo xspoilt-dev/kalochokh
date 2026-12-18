@@ -274,3 +274,38 @@ async fn json_feed_creates_private_leads_without_copying_bodies(_app: Applicatio
     );
     Ok(())
 }
+
+#[laravel::test]
+async fn publishing_a_reviewed_import_reaches_the_homepage_and_feed(app: Application) -> laravel::Result<()> {
+    let editor = User::factory().admin().create().await?;
+    let category = Category::factory().create().await?;
+    let story = create!(Article {
+        category_id: category.id,
+        title: "Reviewed report",
+        slug: "reviewed-report",
+        summary: "Ready for readers",
+        body: "<p>Report</p>",
+        source_url: Some("https://example.org/report"),
+        status: ArticleStatus::PendingReview,
+        publish_web: false
+    })
+    .await?;
+    app.get("/").await.assert_inertia().has_count("latest", 0);
+    app.post(format!("/cp/articles/{}/publish", story.id))
+        .acting_as(&editor)
+        .from("/cp")
+        .await
+        .assert_redirect();
+    app.get("/").await.assert_inertia().equals("heroSlides.0.id", story.id);
+    app.get("/rss.xml").await.assert_see("Reviewed report");
+    for (action, count) in [("unweb", 0), ("web", 1)] {
+        app.post("/cp/articles/bulk")
+            .acting_as(&editor)
+            .from("/cp/articles")
+            .json(json!({"ids":[story.id],"action":action}))
+            .await
+            .assert_redirect();
+        app.get("/").await.assert_inertia().has_count("latest", count);
+    }
+    Ok(())
+}

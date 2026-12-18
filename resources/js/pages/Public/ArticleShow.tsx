@@ -92,7 +92,7 @@ export default function ArticleShow({
             <article className="mx-auto max-w-3xl">
                 {isPreview && (
                     <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
-                        <span>প্রিভিউ মোড: এই সংবাদটি এখনো ওয়েবসাইটে প্রকাশিত হয়নি।</span>
+                        <span>এই খবরটি এখনো ওয়েবসাইটে দেখা যাচ্ছে না।</span>
                         <Link
                             href={`/cp/articles/${article.id}/edit`}
                             className="rounded-lg bg-amber-900 px-3 py-1 text-xs font-semibold text-white"
@@ -105,7 +105,7 @@ export default function ArticleShow({
                 {/* Breadcrumb */}
                 <div className="mb-4 flex flex-wrap items-center gap-2 text-xs font-medium text-neutral-500 dark:text-neutral-400">
                     <Link href="/" className="hover:text-[#E10600]">
-                        প্রচ্ছদ
+                        প্রথম পাতা
                     </Link>
                     <span>›</span>
                     {article.category && (
@@ -147,7 +147,7 @@ export default function ArticleShow({
                         <span>•</span>
                         <span className="inline-flex items-center gap-1">
                             <EyeIcon />
-                            {toBanglaDigits(article.views_count)} বার পঠিত
+                            {toBanglaDigits(article.views_count)} বার পড়া হয়েছে
                         </span>
                     </div>
 
@@ -222,7 +222,7 @@ export default function ArticleShow({
                 {tldrPoints.length > 0 && (
                     <div className="mt-6 rounded-xl border border-neutral-200 border-l-4 border-l-[#E10600] bg-white p-5 shadow-xs dark:border-neutral-800 dark:border-l-[#E10600] dark:bg-[#14161D]">
                         <h2 className="font-display text-sm font-bold tracking-wide text-[#E10600] uppercase">
-                            সংক্ষেপে মূল তথ্য
+                            এক নজরে
                         </h2>
                         <ul className="mt-2.5 space-y-2 text-[15px] leading-relaxed text-neutral-800 dark:text-neutral-200">
                             {tldrPoints.map((point, idx) => (
@@ -252,7 +252,7 @@ export default function ArticleShow({
                 {/* Tags */}
                 {tagsList.length > 0 && (
                     <div className="mt-8 flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-neutral-500">ট্যাগসমূহ:</span>
+                        <span className="text-xs font-bold text-neutral-500">বিষয়</span>
                         {tagsList.map((tag) => (
                             <Link
                                 key={tag}
@@ -268,7 +268,7 @@ export default function ArticleShow({
                 {/* Share Strip with Brand Icons */}
                 <div className="mt-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-[#14161D]">
                     <span className="font-display text-sm font-bold text-neutral-800 dark:text-neutral-100">
-                        সংবাদটি শেয়ার করুন:
+                        খবরটি শেয়ার করুন
                     </span>
                     <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
                         <a

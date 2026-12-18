@@ -100,7 +100,7 @@ async fn call_gemini(
 
 fn build_editorial_prompt(raw_title: &str, raw_summary: &str, source_name: &str) -> String {
     format!(
-        "Rewrite and synthesize the following news item into clean, natural, neutral journalistic Bangla for Kalochokh (কালোচোখ). Do NOT invent facts.\n\
+        "Rewrite and synthesize the following news item into simple everyday Bangla with short sentences and familiar words for Kalochokh (কালোচোখ). Do NOT invent facts.\n\
          Source: {source_name}\nTitle: {raw_title}\nSummary: {raw_summary}\n\n\
          Return strict JSON with keys: title (string), subtitle (string|null), summary (string, 1-2 sentences), tldr_points (array of 2-3 short strings), body (string, 2-3 clear paragraphs separated by \\n\\n), social_caption (string with 2 hashtags)."
     )

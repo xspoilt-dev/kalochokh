@@ -63,7 +63,7 @@ export function PublicLayout({ children, activeCategorySlug }: { children: React
     return (
         <div className="paper min-h-screen">
             <a className="sr-only focus:not-sr-only" href="#content">
-                মূল সংবাদে যান
+                খবরে যান
             </a>
             <header className="edition">
                 <div className="flex items-center justify-between border-b border-neutral-200 py-1.5 text-[13px] text-neutral-600 sm:text-sm dark:border-neutral-700 dark:text-neutral-300">
@@ -108,7 +108,7 @@ export function PublicLayout({ children, activeCategorySlug }: { children: React
                     <section className="border-t border-neutral-200 py-5 dark:border-neutral-700">
                         {panel === 'menu' && (
                             <div className="grid grid-cols-2 gap-4 font-semibold sm:grid-cols-5">
-                                <Link href="/">প্রচ্ছদ</Link>
+                                <Link href="/">প্রথম পাতা</Link>
                                 <Link href="/search">সর্বশেষ</Link>
                                 {links}
                             </div>
@@ -130,9 +130,9 @@ export function PublicLayout({ children, activeCategorySlug }: { children: React
                             <div className="mx-auto max-w-2xl">
                                 <h2 className="mb-3 text-xl font-bold">পরে পড়ুন</h2>
                                 {error
-                                    ? 'এই ব্রাউজারে সংরক্ষণ করা যাচ্ছে না।'
+                                    ? 'এখানে খবর সেভ করা যাচ্ছে না।'
                                     : !items.length
-                                      ? 'পরে পড়ার জন্য সংবাদ সংরক্ষণ করলে এই ব্রাউজারে দেখা যাবে।'
+                                      ? 'পরে পড়ার জন্য রাখা খবর এখানে পাবেন।'
                                       : items.map((item) => (
                                             <div
                                                 key={item.id}
@@ -155,7 +155,7 @@ export function PublicLayout({ children, activeCategorySlug }: { children: React
             </header>
             <nav className="edition" aria-label="প্রধান বিভাগ">
                 <div className="sections no-scrollbar">
-                    <Link href="/" aria-label="প্রচ্ছদ" aria-current={url === '/' ? 'page' : undefined}>
+                    <Link href="/" aria-label="প্রথম পাতা" aria-current={url === '/' ? 'page' : undefined}>
                         <House size={20} strokeWidth={2.5} />
                     </Link>
                     <Link href="/search" aria-current={url.startsWith('/search') ? 'page' : undefined}>

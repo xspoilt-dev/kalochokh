@@ -9,7 +9,7 @@ import type { Article, Category, Paginated, StaffUser } from '../../../types/new
 
 const actions = {
     review: 'Submit for review',
-    publish: 'Publish',
+    publish: 'Publish on website',
     draft: 'Move to draft',
     archive: 'Archive',
     feature: 'Mark as featured',
@@ -385,7 +385,41 @@ export default function ArticlesIndex({
                                     </p>
                                 )}
                             </div>
-                            <span className={'state ' + a.status}>{statuses[a.status]}</span>
+                            {a.status === 'published' && !a.publish_web ? (
+                                <div className="flex items-center gap-2">
+                                    <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">
+                                        Published · Website off
+                                    </span>
+                                    {editor && (
+                                        <button
+                                            className="cp-btn"
+                                            type="button"
+                                            onClick={async () => {
+                                                if (
+                                                    await dialogs.confirm({
+                                                        title: 'Show on website?',
+                                                        description: a.title,
+                                                        confirmLabel: 'Show on website',
+                                                    })
+                                                )
+                                                    router.post(
+                                                        '/cp/articles/bulk',
+                                                        { ids: [a.id], action: 'web' },
+                                                        {
+                                                            preserveScroll: true,
+                                                            onError: (errors) =>
+                                                                setMessage(Object.values(errors).join(' ')),
+                                                        },
+                                                    );
+                                            }}
+                                        >
+                                            Show on website
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                <span className={'state ' + a.status}>{statuses[a.status]}</span>
+                            )}
                             <div className="flex items-center">
                                 <Link href={articleUrl(a)} className="tool" title="Preview" aria-label="Preview">
                                     <Eye size={17} />
@@ -420,7 +454,7 @@ export default function ArticlesIndex({
                                                     title: live ? 'Move article to drafts?' : 'Publish article?',
                                                     description: live
                                                         ? 'This removes the article from the public site.'
-                                                        : 'The article will be shared on its selected channels.',
+                                                        : 'Publish on the website and share on any selected social channels.',
                                                     confirmLabel: live ? 'Move to draft' : 'Publish',
                                                 })
                                             )

@@ -36,7 +36,7 @@ export default function Home({
                     )}
                     <aside className="wire">
                         <div className="flex border-b border-neutral-300 dark:border-neutral-700">
-                            {['সর্বশেষ', 'সর্বাধিক পঠিত'].map((label, i) => (
+                            {['সর্বশেষ', 'বেশি পড়া খবর'].map((label, i) => (
                                 <button
                                     key={label}
                                     type="button"
@@ -56,7 +56,7 @@ export default function Home({
                                             <h3>{item.title}</h3>
                                             <p className="mt-1 text-[13px] text-neutral-500 dark:text-neutral-400">
                                                 {popular
-                                                    ? toBanglaDigits(item.views_count) + ' বার পঠিত'
+                                                    ? toBanglaDigits(item.views_count) + ' বার পড়া হয়েছে'
                                                     : formatRelativeBanglaTime(item.published_at)}
                                             </p>
                                         </div>
@@ -73,7 +73,7 @@ export default function Home({
                     </aside>
                 </div>
             ) : (
-                <div className="py-24 text-center text-xl">এখনো কোনো সংবাদ প্রকাশিত হয়নি।</div>
+                <div className="py-24 text-center text-xl">এখনো কোনো খবর নেই।</div>
             )}
             {gridArticles.length > 0 && (
                 <section>

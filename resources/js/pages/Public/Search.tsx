@@ -19,7 +19,7 @@ export default function Search({
     return (
         <PublicLayout>
             <div className="mx-auto max-w-5xl">
-                <h1 className="mb-6 font-serif text-3xl font-bold">সংবাদ আর্কাইভ</h1>
+                <h1 className="mb-6 font-serif text-3xl font-bold">সব খবর</h1>
                 <Form
                     action="/search"
                     method="get"
@@ -42,14 +42,14 @@ export default function Search({
                     </select>
                     <select name="sort" aria-label="সাজান" defaultValue={popular ? 'popular' : 'latest'}>
                         <option value="latest">সর্বশেষ</option>
-                        <option value="popular">সর্বাধিক পঠিত</option>
+                        <option value="popular">বেশি পড়া খবর</option>
                     </select>
                     <button className="bg-brand-red px-6 py-3 font-semibold text-white">খুঁজুন</button>
                 </Form>
                 <div className="mt-6 flex items-center justify-between border-b border-neutral-300 pb-3">
                     <span>
                         {query && '“' + query + '” · '}
-                        {toBanglaDigits(articles.total)}টি সংবাদ
+                        {toBanglaDigits(articles.total)}টি খবর
                     </span>
                     {(query || categoryId || popular) && (
                         <Link href="/search" className="text-brand-red">

@@ -82,7 +82,15 @@ export default function ArticleForm({
         is_breaking: article?.is_breaking ?? false,
         is_featured: article?.is_featured ?? false,
         is_ai_assisted: article?.is_ai_assisted ?? false,
-        publish_web: article?.publish_web ?? true,
+        publish_web:
+            !article ||
+            article.publish_web ||
+            (article.status === 'pending_review' && !!article.source_url && !article.author_id) ||
+            (article.status !== 'published' &&
+                !article.publish_telegram &&
+                !article.publish_facebook &&
+                !article.publish_instagram &&
+                !article.publish_x),
         publish_telegram: article?.publish_telegram ?? false,
         publish_facebook: article?.publish_facebook ?? false,
         publish_instagram: article?.publish_instagram ?? false,
@@ -145,11 +153,25 @@ export default function ArticleForm({
 
     const submitWithStatus = async (targetStatus: ArticleStatus) => {
         if (
+            ['published', 'scheduled'].includes(targetStatus) &&
+            !(article?.status === 'published' && targetStatus === 'published' && !article.publish_web) &&
+            !form.data.publish_web &&
+            !form.data.publish_telegram &&
+            !form.data.publish_facebook &&
+            !form.data.publish_instagram &&
+            !form.data.publish_x
+        ) {
+            form.setError('publish_web', 'Choose Website or a social channel before publishing.');
+            return;
+        }
+        if (
             targetStatus === 'published' &&
             article?.status !== 'published' &&
             !(await dialogs.confirm({
                 title: 'Publish article?',
-                description: 'Publish now and share on the selected channels.',
+                description: form.data.publish_web
+                    ? 'Publish on the website and share on any selected social channels.'
+                    : 'Share on social channels only. This article will stay off the website.',
                 confirmLabel: 'Publish',
             }))
         )
@@ -1004,7 +1026,9 @@ export default function ArticleForm({
                             <div className="rounded-2xl border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-[#14161D]">
                                 <h2 className="mb-1 font-display text-base font-bold">Publishing channels</h2>
                                 <p className="mb-3 text-xs text-neutral-500">
-                                    Choose where to share this article when it goes live.
+                                    {form.data.publish_web
+                                        ? 'This article will appear on the website when published.'
+                                        : 'Website is off. Readers will not see this article on the site.'}
                                 </p>
                                 <div className="space-y-2 text-sm">
                                     {[
